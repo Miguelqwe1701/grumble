@@ -14,7 +14,7 @@ pub use linux::Desktop;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub use self::windows::Desktop;
+pub use self::windows::{place, size_of_window, Desktop};
 
 #[derive(Clone, Debug, Default)]
 pub struct Front {
@@ -49,6 +49,8 @@ pub struct Battery {
 pub trait Eyes {
     /// Open windows, the front one first.
     fn windows(&mut self) -> Vec<Seen>;
+    /// Where one window is now, or nothing if it closed or was hidden.
+    fn window(&mut self, id: u64) -> Option<Rect>;
     fn cursor(&mut self) -> Option<((f64, f64), bool)>;
     fn move_cursor(&mut self, x: f64, y: f64);
     fn front(&mut self) -> Front;

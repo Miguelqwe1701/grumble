@@ -99,11 +99,16 @@ fn drop_him(g: tauri::State<Grumble>) {
     i.brain.drop(&i.world, &i.pack);
 }
 
+/// The menu waits until it is closed. If it did that inside the page's own call, the page
+/// and the app could end up waiting for each other, so `async` moves it out of there first.
 #[tauri::command]
-fn open_menu(window: tauri::Window, app: AppHandle) {
-    if let Ok(m) = build_menu(&app) {
-        let _ = m.popup(window);
-    }
+async fn open_menu(window: tauri::Window, app: AppHandle) {
+    let a = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Ok(m) = build_menu(&a) {
+            let _ = m.popup(window);
+        }
+    });
 }
 
 fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
@@ -208,6 +213,37 @@ impl ClickThrough {
     }
 }
 
+/// Moves his window.
+struct Mover {
+    #[cfg(windows)]
+    handle: Option<isize>,
+}
+impl Mover {
+    #[cfg_attr(not(windows), allow(unused_variables))]
+    fn new(win: &WebviewWindow) -> Self {
+        Self {
+            #[cfg(windows)]
+            handle: win.hwnd().ok().map(|h| h.0 as isize),
+        }
+    }
+    #[cfg_attr(not(windows), allow(unused_variables))]
+    fn go(&self, win: &WebviewWindow, pos: (i32, i32), size: (u32, u32)) {
+        #[cfg(windows)]
+        if let Some(h) = self.handle {
+            return platform::place(h, pos, size);
+        }
+        let _ = win.set_position(PhysicalPosition::new(pos.0, pos.1));
+    }
+    /// Did the system change his size behind our back?
+    #[cfg_attr(not(windows), allow(unused_variables))]
+    fn wrong_size(&self, size: (u32, u32)) -> bool {
+        #[cfg(windows)]
+        return self.handle.and_then(platform::size_of_window).is_some_and(|real| real != size);
+        #[cfg(not(windows))]
+        false
+    }
+}
+
 /// One monitor, without its taskbar.
 struct Monitor {
     area: Rect,
@@ -271,6 +307,8 @@ fn live(app: AppHandle, g: Grumble, win: WebviewWindow) {
     let mut seen: Vec<Seen> = Vec::new();
     let mut game: Option<f64> = None;
     let mut old_shape = (0, 100, 100);
+    let mut on_window = None;
+    let mover = Mover::new(&win);
 
     // Wait for the page, so his first words are not lost.
     let born = Instant::now();
@@ -315,8 +353,13 @@ fn live(app: AppHandle, g: Grumble, win: WebviewWindow) {
         }
         if t_wins <= 0.0 {
             seen = eyes.windows();
-            // Look more often while he stands on a window, so he can ride along.
-            t_wins = if g.lock().brain.on_window() { 0.0 } else { 0.2 };
+            t_wins = 0.2;
+        } else if let Some(id) = on_window {
+            // Follow the one he is on more closely, so he can ride along.
+            match (seen.iter_mut().find(|s| s.win.id == id), eyes.window(id)) {
+                (Some(s), Some(r)) => s.win.rect = r,
+                _ => t_wins = 0.0,
+            }
         }
         if monitors.is_empty() {
             std::thread::sleep(Duration::from_millis(200));
@@ -327,7 +370,9 @@ fn live(app: AppHandle, g: Grumble, win: WebviewWindow) {
         let mut guard = g.lock();
         let i = &mut *guard;
         // Use the scale of the monitor he is on.
-        let here = monitors.iter().find(|m| m.area.has(i.brain.x, i.brain.y - 1.0)).unwrap_or(&monitors[0]);
+        // He can also be a bit outside of it, like high in the air.
+        let far = |m: &Monitor| m.area.distance(i.brain.x, i.brain.y - 1.0);
+        let here = monitors.iter().min_by(|a, b| far(a).total_cmp(&far(b))).unwrap_or(&monitors[0]);
         i.world.scale = here.scale;
         // Leave monitors with a fullscreen game alone, if he is asked to.
         let taken = |m: &Monitor| i.settings.hide_in_fullscreen && m.is_taken(&seen);
@@ -449,18 +494,23 @@ fn live(app: AppHandle, g: Grumble, win: WebviewWindow) {
         let (angle, wide, tall) = i.brain.shape();
         let shape = (angle.round() as i32, (wide * 100.0).round() as i32, (tall * 100.0).round() as i32);
         let wait = i.brain.next_tick_ms();
+        on_window = i.brain.on_window();
         drop(guard);
 
         if win_size != old_size {
             old_size = win_size;
             t_shape = 0.0;
             let _ = win.set_size(PhysicalSize::new(win_size.0, win_size.1));
+            settle = 0.7;
+        } else if slow && mover.wrong_size(win_size) {
+            settle = 0.1;
         }
-        // Linux may put a window somewhere else when it shows up, so insist for a moment.
+        // The system may move or resize a window when it shows up or changes screens, so
+        // insist for a moment.
         settle -= dt;
         if pos != old_pos || settle > 0.0 {
             old_pos = pos;
-            let _ = win.set_position(PhysicalPosition::new(pos.0, pos.1));
+            mover.go(&win, pos, win_size);
         }
         if frame != old_frame {
             let _ = win.emit("frame", (&frame.0, frame.1, frame.2));

@@ -86,6 +86,12 @@ impl Eyes for Desktop {
             .collect()
     }
 
+    fn window(&mut self, id: u64) -> Option<Rect> {
+        let w = u32::try_from(id).ok()?;
+        let hidden = self.list(w, self.a._NET_WM_STATE).contains(&self.a._NET_WM_STATE_HIDDEN);
+        if hidden { None } else { self.rect(w) }
+    }
+
     fn cursor(&mut self) -> Option<((f64, f64), bool)> {
         let p = self.c.query_pointer(self.root).ok()?.reply().ok()?;
         let down = p.mask.contains(KeyButMask::BUTTON1) || p.mask.contains(KeyButMask::BUTTON3);

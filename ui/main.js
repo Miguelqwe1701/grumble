@@ -5,17 +5,20 @@ const say = document.getElementById("say");
 const pen = him.getContext("2d");
 let pictures = {};
 let now = ["idle", 0, true];
+let size = 128, feet = 0, middle = 0;
 
 function draw() {
   const [move, i, right] = now;
   const img = pictures[move]?.[i];
   if (!img?.complete || !img.naturalWidth) return; // keep the old picture until this one is ready
+  // Stay sharp when he goes to a screen with another scale.
+  const sharp = Math.round(size * devicePixelRatio);
+  if (him.width !== sharp) him.width = him.height = sharp;
   pen.setTransform(right ? 1 : -1, 0, 0, 1, right ? 0 : him.width, 0);
   pen.clearRect(0, 0, him.width, him.height);
   pen.drawImage(img, 0, 0, him.width, him.height);
 }
 
-let feet = 0, middle = 0;
 
 // Spin around his middle, and squash towards his feet.
 function shape([angle, wide, tall]) {
@@ -24,6 +27,7 @@ function shape([angle, wide, tall]) {
 }
 
 function look({ no, body, feet: f, middle: m, under, moves }) {
+  size = body;
   feet = f * body;
   middle = feet - m * body;
   him.style.transformOrigin = `50% ${middle}px`;
@@ -31,7 +35,6 @@ function look({ no, body, feet: f, middle: m, under, moves }) {
   shape([0, 100, 100]);
   document.documentElement.style.setProperty("--body", body + "px");
   him.style.width = him.style.height = body + "px";
-  him.width = him.height = Math.round(body * devicePixelRatio);
   pictures = Object.fromEntries(moves.map(([move, n]) => [move, Array.from({ length: n }, (_, i) => {
     const img = new Image();
     img.onload = () => { if (now[0] === move && now[1] === i) draw(); };
@@ -65,4 +68,5 @@ for (const end of ["pointerup", "pointercancel", "lostpointercapture"]) {
     invoke("drop_him");
   });
 }
+addEventListener("resize", draw);
 addEventListener("contextmenu", (e) => { e.preventDefault(); invoke("open_menu"); });

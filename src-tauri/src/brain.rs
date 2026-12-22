@@ -30,6 +30,10 @@ impl Rect {
     pub fn has(&self, x: f64, y: f64) -> bool {
         x >= self.l && x < self.r && y >= self.t && y < self.b
     }
+    /// How far away a spot is, or 0 when it is inside.
+    pub fn distance(&self, x: f64, y: f64) -> f64 {
+        (self.l - x).max(x - self.r).max(0.0).hypot((self.t - y).max(y - self.b).max(0.0))
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -125,12 +129,7 @@ impl World {
     }
 
     pub fn nearest_area(&self, x: f64, y: f64) -> Option<Rect> {
-        let far = |a: &Rect| {
-            let dx = (a.l - x).max(x - a.r).max(0.0);
-            let dy = (a.t - y).max(y - a.b).max(0.0);
-            dx * dx + dy * dy
-        };
-        self.areas.iter().min_by(|a, b| far(a).total_cmp(&far(b))).copied()
+        self.areas.iter().min_by(|a, b| a.distance(x, y).total_cmp(&b.distance(x, y))).copied()
     }
 }
 
@@ -364,8 +363,12 @@ impl Brain {
         self.doing == Doing::Held
     }
 
-    pub fn on_window(&self) -> bool {
-        self.ground.is_some() || matches!(self.doing, Doing::Climb(Edge::Window(_), _))
+    /// The window he stands on or climbs.
+    pub fn on_window(&self) -> Option<u64> {
+        match self.doing {
+            Doing::Climb(Edge::Window(id), _) => Some(id),
+            _ => self.ground,
+        }
     }
 
     /// For testing: he wants the mouse right away.

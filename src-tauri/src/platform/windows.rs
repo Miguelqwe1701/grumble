@@ -19,8 +19,8 @@ use windows_sys::Win32::{
         Input::KeyboardAndMouse::{GetAsyncKeyState, GetLastInputInfo, LASTINPUTINFO, VK_LBUTTON, VK_RBUTTON},
         WindowsAndMessaging::{
             EnumWindows, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongW, GetWindowRect,
-            GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetCursorPos, GWL_EXSTYLE, GWL_STYLE, WS_CAPTION,
-            WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+            GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetCursorPos, SetWindowPos, GWL_EXSTYLE,
+            GWL_STYLE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER, WS_CAPTION, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
         },
     },
 };
@@ -74,16 +74,18 @@ fn to_rect(r: RECT) -> Rect {
 
 unsafe extern "system" fn add(h: HWND, out: LPARAM) -> i32 {
     let out = &mut *(out as *mut Vec<Seen>);
-    if IsWindowVisible(h) == 0 || IsIconic(h) != 0 || GetWindowTextLengthW(h) == 0 {
+    if IsWindowVisible(h) == 0 || IsIconic(h) != 0 {
+        return 1;
+    }
+    // Skip his own windows before asking them anything. An answer would have to come
+    // from the main thread, and that may be busy.
+    let mut pid = 0;
+    GetWindowThreadProcessId(h, &mut pid);
+    if pid == GetCurrentProcessId() || GetWindowTextLengthW(h) == 0 {
         return 1;
     }
     let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
     if ex & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT) != 0 || is_shell(h) {
-        return 1;
-    }
-    let mut pid = 0;
-    GetWindowThreadProcessId(h, &mut pid);
-    if pid == GetCurrentProcessId() {
         return 1;
     }
     let mut cloaked = 0u32;
@@ -97,11 +99,34 @@ unsafe extern "system" fn add(h: HWND, out: LPARAM) -> i32 {
     1
 }
 
+/// Moves his window. Tauri's own way also redraws the whole window on every step.
+///
+/// The size goes along every time. When he crosses to a screen with another scale,
+/// Windows resizes his window by itself, and that would leave him at the wrong size.
+pub fn place(h: isize, (x, y): (i32, i32), (wide, tall): (u32, u32)) {
+    let how = SWP_ASYNCWINDOWPOS | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOZORDER;
+    unsafe { SetWindowPos(h as HWND, std::ptr::null_mut(), x, y, wide as i32, tall as i32, how) };
+}
+
+/// The real size of his window.
+pub fn size_of_window(h: isize) -> Option<(u32, u32)> {
+    unsafe {
+        let mut r: RECT = zeroed();
+        (GetWindowRect(h as HWND, &mut r) != 0).then(|| ((r.right - r.left) as u32, (r.bottom - r.top) as u32))
+    }
+}
+
 impl Eyes for Desktop {
     fn windows(&mut self) -> Vec<Seen> {
         let mut out: Vec<Seen> = Vec::new();
         unsafe { EnumWindows(Some(add), &mut out as *mut _ as LPARAM) };
         out
+    }
+
+    fn window(&mut self, id: u64) -> Option<Rect> {
+        let h = id as usize as HWND;
+        let gone = unsafe { IsWindowVisible(h) == 0 || IsIconic(h) != 0 };
+        if gone { None } else { frame(h).map(to_rect) }
     }
 
     fn cursor(&mut self) -> Option<((f64, f64), bool)> {

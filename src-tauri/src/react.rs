@@ -74,6 +74,10 @@ fn kind(app: &str) -> Option<Event> {
     if SHORT_GAMES.contains(&app) {
         return Some(Event::Game("game"));
     }
+    // Making a game is not playing one.
+    if app.contains("robloxstudio") {
+        return Some(Event::Code);
+    }
     // Checked in this order, because some names contain others.
     if let Some((_, lines)) = GAMES.iter().find(|(n, _)| app.contains(n)) {
         Some(Event::Game(lines))
@@ -91,7 +95,7 @@ fn kind(app: &str) -> Option<Event> {
         Some(Event::Video)
     } else if any(&["photoshop", "gimp", "krita", "blender", "aseprite", "paint", "inkscape", "figma"]) {
         Some(Event::Art)
-    } else if any(&["chrome", "firefox", "msedge", "brave", "opera", "vivaldi", "chromium", "librewolf", "browser"]) {
+    } else if any(&["chrome", "firefox", "msedge", "brave", "opera", "vivaldi", "thorium", "chromium", "librewolf", "browser"]) {
         Some(Event::Browser)
     } else {
         None
@@ -292,6 +296,7 @@ mod tests {
     #[test]
     fn knows_apps_by_name() {
         assert_eq!(kind("robloxplayerbeta"), Some(Event::Game("roblox")));
+        assert_eq!(kind("robloxstudiobeta"), Some(Event::Code));
         assert_eq!(kind("cs2"), Some(Event::Game("game")));
         assert_eq!(kind("msedge"), Some(Event::Browser));
         assert_eq!(kind("discord"), Some(Event::Chat));

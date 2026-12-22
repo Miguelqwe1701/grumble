@@ -1,0 +1,86 @@
+name = "Migood"
+author = "Grumble project"
+size = 256      # every picture is this many pixels wide and tall
+feet = 238      # how far down his feet are
+wall = 190      # where his hands touch a wall when he climbs
+
+[moves.idle]
+frames = 8
+fps = 6
+
+[moves.walk]
+frames = 8
+fps = 12
+
+[moves.climb]
+frames = 8
+fps = 10
+
+[moves.nap]
+frames = 8
+fps = 4
+
+[moves.fall]
+frames = 4
+fps = 12
+
+[moves.tumble]
+frames = 8
+fps = 16
+
+[moves.land]
+frames = 4
+fps = 8
+loop = false
+
+[moves.held]
+frames = 6
+fps = 8
+
+[moves.steal]
+frames = 8
+fps = 16
+
+[moves.bored]
+frames = 8
+fps = 5
+
+[moves.sleepy]
+frames = 8
+fps = 4
+
+[moves.angry]
+frames = 6
+fps = 12
+
+[moves.happy]
+frames = 8
+fps = 12
+
+[moves.sit]
+frames = 8
+fps = 5
+
+[moves.dance]
+frames = 8
+fps = 9
+
+[moves.cover]
+frames = 4
+fps = 8
+
+[says]
+hello = ["I-it's not like I wanted to live here!", "Hmph. You're lucky I showed up.", "Don't get the wrong idea, dummy."]
+idle = ["What? I wasn't looking at you!", "Hmph.", "My headphones are cooler than yours.", "I'm only here because it's warm."]
+bored = ["Play with me! I-I mean, do whatever.", "So boring... baka.", "Make a game or something!"]
+happy = ["I'm not happy! ...okay, a little.", "Hehe. Wait, you didn't hear that."]
+angry = ["BAKA!", "I'm not talking to you!", "Hmph! Say sorry!"]
+held = ["H-hey! Put me down!", "Not the ears! NOT THE EARS!", "Who said you could touch me?!"]
+thrown = ["BAKAAAAAA!", "You'll pay for thiiiis!"]
+pet = ["S-stop that... no wait, keep going.", "*purr* ...That was the fan!", "Tell anyone and I'll bite you."]
+steal = ["Mine now, dummy!", "Come get it!"]
+back = ["You're late! N-not that I waited.", "Oh, it's you. ...Finally."]
+late = ["Go to bed, dummy! I'm not worried or anything!", "It's so late... sleep already!"]
+code = ["Did you paste that twice again?", "Your code is fine. I GUESS."]
+game = ["Let me play! I'd win.", "You call that skill?"]
+music = ["This is MY song!", "I'm not dancing! It's a stretch!"]

@@ -1,0 +1,6 @@
+[says]
+hello = ["Boo. Whatever.", "I died for this?"]
+idle = ["I'd haunt you, but it's a lot of work.", "Oooo. Scary. Yawn."]
+held = ["How are you even touching me?!", "This is not how ghosts work!"]
+land = ["Ghosts don't fall. That was a joke.", "Good thing I'm already dead."]
+late = ["Now it's MY time. You go to bed."]

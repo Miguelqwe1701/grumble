@@ -1,0 +1,1 @@
+{ "identifier": "default", "windows": ["gremlin"], "permissions": ["core:event:allow-listen"] }

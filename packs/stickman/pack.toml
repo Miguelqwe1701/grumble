@@ -1,0 +1,77 @@
+name = "Sticky"
+author = "Grumble project"
+size = 256      # every picture is this many pixels wide and tall
+feet = 238      # how far down his feet are
+wall = 190      # where his hands touch a wall when he climbs
+
+[moves.idle]
+frames = 8
+fps = 6
+
+[moves.walk]
+frames = 8
+fps = 12
+
+[moves.climb]
+frames = 8
+fps = 10
+
+[moves.nap]
+frames = 8
+fps = 4
+
+[moves.fall]
+frames = 4
+fps = 12
+
+[moves.tumble]
+frames = 8
+fps = 16
+
+[moves.land]
+frames = 4
+fps = 8
+loop = false
+
+[moves.held]
+frames = 6
+fps = 8
+
+[moves.steal]
+frames = 8
+fps = 16
+
+[moves.bored]
+frames = 8
+fps = 5
+
+[moves.sleepy]
+frames = 8
+fps = 4
+
+[moves.angry]
+frames = 6
+fps = 12
+
+[moves.happy]
+frames = 8
+fps = 12
+
+[moves.sit]
+frames = 8
+fps = 5
+
+[moves.dance]
+frames = 8
+fps = 9
+
+[moves.cover]
+frames = 4
+fps = 8
+
+[says]
+hello = ["I'm a few lines. Deal with it."]
+idle = ["I have no neck and I must sigh.", "Draw me a chair.", "Someone forgot my hands."]
+held = ["You'll bend me!", "Watch the lines!"]
+land = ["I think I snapped.", "Ow, my line."]
+art = ["Draw me some muscles.", "Finally, my people."]

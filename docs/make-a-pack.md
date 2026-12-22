@@ -1,0 +1,55 @@
+# Make your own gremlin
+
+A gremlin pack is a folder with pictures and one small text file. No coding needed.
+
+1. Click Grumble's icon near the clock, then **Gremlin > Add your own...**. A folder opens.
+2. Make a new folder in there, like `my-cat`.
+3. Put your pictures in it, plus a file called `pack.toml`.
+4. Open the menu again (pick any gremlin to refresh the list) and choose yours.
+
+## The pictures
+
+- PNG files with a see-through background. All the same size, and square. 256 x 256 is best.
+- He must face **right**. The app flips him when he goes left.
+- Name them after the move and the frame: `walk_1.png`, `walk_2.png`, `walk_3.png`...
+
+## pack.toml
+
+```toml
+name = "My Cat"
+author = "You"
+size = 256      # every picture is this many pixels wide and tall
+feet = 238      # how far down his feet are, in pixels
+wall = 190      # where his hands touch a wall when he climbs (you can leave this out)
+
+[moves.idle]
+frames = 4      # how many pictures
+fps = 6         # pictures per second
+
+[moves.walk]
+frames = 8
+fps = 12
+
+[moves.land]
+frames = 4
+fps = 8
+loop = false    # play once, then stop on the last picture
+
+[says]          # you can leave this out too
+hello = ["Meow.", "Feed me."]
+held = ["Put me down!"]
+```
+
+## Moves
+
+Only `idle` and `walk` are needed. If one is missing, he uses the closest one you have.
+
+`idle` `walk` `climb` `nap` `fall` `tumble` `land` `held` `steal` `bored` `sleepy` `angry` `happy` `sit` `dance` `cover`
+
+(`tumble` is for spinning after a throw. `cover` is for covering his ears when you type fast.)
+
+## Things he can say
+
+`hello` `idle` `bored` `sleepy` `angry` `happy` `nap` `wake` `held` `thrown` `land` `shaken` `climb` `steal` `pet` `typing` `browser` `code` `game` `music` `video` `chat` `art` `back` `late` `morning` `battery` `windows`
+
+If something is wrong with your pack, he tells you what to fix.

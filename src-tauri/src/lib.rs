@@ -349,10 +349,8 @@ fn on_menu(app: &AppHandle, id: &str) {
         "folder" => {
             let dir = g.packs_dir();
             let _ = std::fs::create_dir_all(&dir);
-            let help = dir.join("HOW TO MAKE A PACK.txt");
-            if !help.exists() {
-                let _ = std::fs::write(help, include_str!("../../docs/make-a-pack.md"));
-            }
+            // Written every time, so it fits this version.
+            let _ = std::fs::write(dir.join("HOW TO MAKE A PACK.txt"), include_str!("../../docs/make-a-pack.md"));
             // A plain guy to draw over. It is a zip, so he is not in the list until it is unpacked.
             let guy = dir.join("Template Guy.zip");
             if !guy.exists() {

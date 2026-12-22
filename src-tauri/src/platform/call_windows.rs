@@ -1,4 +1,4 @@
-use super::windows::name_of;
+use super::windows::{has_worker, name_of};
 use crate::call::{is_discord, Call};
 use std::collections::HashMap;
 use windows::{
@@ -17,6 +17,9 @@ use windows::{
         },
     },
 };
+
+/// Discord has a worker with this name only while the screen is shared.
+const SHARE_WORKER: &str = "golive-thumbnail";
 
 /// Asks Windows which programs have a microphone session, and how loud it is. That is
 /// only a number, the same one a volume meter shows. No sound is ever recorded.
@@ -51,13 +54,13 @@ impl Watch {
             (self.video, self.sharing) = (None, false);
             return (Call::default(), 2000);
         };
-        // The graphics card only needs a look every two seconds.
+        // Sharing only needs a look every two seconds.
         if self.turn.is_multiple_of(20) {
             let pid = unsafe { session.GetProcessId() }.unwrap_or(0);
             if self.video.is_none() {
                 self.video = Video::new();
             }
-            self.sharing = self.video.as_ref().is_some_and(|v| v.is_made_by(pid));
+            self.sharing = has_worker(pid, SHARE_WORKER) || self.video.as_ref().is_some_and(|v| v.is_made_by(pid));
         }
         self.turn = self.turn.wrapping_add(1);
         let loud = unsafe { meter.GetPeakValue() }.ok().map(f64::from);
@@ -152,6 +155,18 @@ mod tests {
     use super::*;
 
     /// Build machines have no Discord. This checks that asking does not crash.
+    #[test]
+    fn finds_a_worker_by_its_name() {
+        let (stop, wait) = std::sync::mpsc::channel::<()>();
+        let worker = std::thread::Builder::new().name(SHARE_WORKER.into()).spawn(move || wait.recv()).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(has_worker(std::process::id(), SHARE_WORKER));
+        assert!(!has_worker(std::process::id(), "golive"));
+        drop(stop);
+        let _ = worker.join();
+        assert!(!has_worker(std::process::id(), SHARE_WORKER));
+    }
+
     #[test]
     fn looking_is_safe() {
         let mut w = Watch::new();

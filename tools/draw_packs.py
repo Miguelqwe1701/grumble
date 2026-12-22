@@ -11,7 +11,7 @@ ANIMS={'idle':(8,6,1),'walk':(8,12,1),'climb':(8,10,1),'nap':(8,4,1),'fall':(4,1
  'tumble':(8,16,1),'land':(4,8,0),'held':(6,8,1),'steal':(8,16,1),
  'bored':(8,5,1),'sleepy':(8,4,1),'angry':(6,12,1),'happy':(8,12,1),
  'sit':(8,5,1),'dance':(8,9,1),'cover':(4,8,1),
- 'watch':(12,6,1),'game':(8,10,1),'laptop':(8,8,1),'juggle':(12,14,1)}
+ 'watch':(12,6,1),'game':(8,10,1),'laptop':(8,8,1),'juggle':(12,14,1),'eat':(6,7,1)}
 
 def pose(a,i,n):
     p=_pose(a,i,n); p['front']=a not in('walk','climb','steal'); return p
@@ -74,7 +74,13 @@ def _pose(a,i,n):
           hl=(.5,.7+.12*(i%2)),hr=(.85,.6+.12*((i+1)%2)),swing=0,extra=[('laptop',i)])
     elif a=='juggle':
         p.update(eyes='wide',mouth='o',brow=0,ear=.2*s(3*w),y=-1.5*abs(s(3*w)),hl=(-.85,.2+.2*s(3*w)),hr=(.85,.2-.2*s(3*w)),fl=(-.35,0),fr=(.35,0),extra=[('balls',t)])
+    elif a=='eat':        # his hand is at his mouth, the app puts the snack there
+        p.update(eat=1,sq=.05*(-1)**i,eyes='happy' if i%3 else 'open',mouth='o' if i%2 else 'grin',brow=0,ear=.25*(-1)**i,hl=(-.35,.8))
     return p
+
+# Where the eating hand goes for each pack (from the shoulder, in arm lengths), and where that is in the picture.
+EAT={'stickman':((.64,-.36),(16,-34)),'migood':((.3,-.3),(14,-13)),'grumble':((-.05,.23),(16,2)),'toast':((-.5,.7),(14,11)),'ghost':((-.12,.4),(15,-2))}
+FAVORITE={'grumble':'cookie','migood':'pizza','stickman':'strawberry','toast':'noodles','ghost':'broccoli'}
 
 class Cv:
     def __init__(z): z.im=Image.new('RGBA',(N*S,N*S)); z.d=ImageDraw.Draw(z.im); z.f=lambda q:q
@@ -257,7 +263,7 @@ def migood(v,p):
     if not p.get('cover'): arm(p['hl'],-1)
     B=[(-8.5+l*.5,-9*k),(8.5+l*.5,-9*k),(10,15*k),(-10,15*k)]; v.poly(B,TOP,O); v.shade(B,TOPD,3,-1); v.poly([(-10,11*k),(10,11*k),(10,16*k),(-10,16*k)],PANT)
     leg(p['fr'],1); hx,hy=l*1.3,-29*k
-    phones(l*.7,-9*k); up=p['hr'][1]<0
+    phones(l*.7,-9*k); up=p['hr'][1]<0 and not p.get('eat')
     if up: arm(p['hr'],1)
     head(hx,hy)
     if not up or p.get('cover'): arm(p['hr'],1)
@@ -353,11 +359,47 @@ def extras(v,p,g):
             for sd in(-1,1): v.ell(64+sd*(30+22*t),115-4*t,5*(1-t)+1,4*(1-t)+1,(196,190,184,255))
 
 def frame(kind,a,i):
-    p=pose(a,i,ANIMS[a][0]); v=Cv(); fn,_,g=PACKS[kind]; fn(v,p); extras(v,p,g)
+    p=pose(a,i,ANIMS[a][0]); v=Cv()
+    if a=='eat': p['hr']=EAT[kind][0]
+    fn,_,g=PACKS[kind]; fn(v,p); extras(v,p,g)
     im=v.im.resize((OUT,OUT),Image.LANCZOS)
     al=im.getchannel('A').filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.GaussianBlur(.7))   # light edge, so he shows on dark screens
     h=Image.new('RGBA',im.size,(255,255,255,0)); h.putalpha(al); h.alpha_composite(im)
     return h.quantize(128,method=Image.Quantize.FASTOCTREE,dither=Image.Dither.NONE)
+
+# ---- snacks: 40 units wide, each with 0, 1 or 2 bites taken out ----
+def snack(food,bites):
+    v=Cv(); O=1.7
+    if food=='cookie':
+        v.ell(64,64,14,13.4,(214,150,88,255),O); v.shade([(64+14*c(k*TAU/40),64+13.4*s(k*TAU/40)) for k in range(40)],(184,118,62,255),2.4,-2.4)
+        for x,y in((58,58),(68,56),(72,65),(62,68),(55,66),(68,73)): v.ell(x,y,2.3,2.1,(92,54,40,255))
+    elif food=='pizza':
+        T=[(50,55),(80,55),(65,80)]; v.poly(T,(250,204,92,255),O); v.line([(50,54),(80,54)],5.5,(206,134,66,255),O)
+        for x,y in((58,61),(70,62),(65,70)): v.ell(x,y,3,2.8,(214,72,58,255),.6)
+        v.line([(60,66),(60,69)],2.2,(250,204,92,255),.8)
+    elif food=='noodles':
+        for k in range(4 if not bites else 3-bites): v.line(arc(57+k*5,58,4.5,4 if not bites else 3,180,360),2.2,(250,214,120,255),.8)
+        v.line([(71,47),(65,59)],1.8,(150,92,56,255),.7); v.line([(76,48),(69,59)],1.8,(150,92,56,255),.7)
+        v.poly([(48,59),(80,59),(76,71),(71,76),(57,76),(52,71)],(214,70,62,255),O); v.line([(51.5,64.5),(76.5,64.5)],2,(255,240,220,255))
+    elif food=='strawberry':
+        P=[(64+13*c(q)*(1-.35*max(0,s(q))),65+14*s(q)) for q in [k*TAU/50 for k in range(50)]]; v.poly(P,(226,58,68,255),O); v.shade(P,(184,36,54,255),2.6,-2.2)
+        for x,y in((58,62),(66,60),(71,66),(61,69),(67,73)): v.ell(x,y,.9,1.3,(255,226,140,255))
+        v.poly([(54,54),(60,55),(64,48),(68,55),(74,54),(69,60),(64,57.5),(59,60)],(94,170,84,255),1.3)
+    elif food=='broccoli':
+        v.line([(64,66),(64,77)],8,(176,208,120,255),O); v.line([(64,68),(56,62)],4,(176,208,120,255),O); v.line([(64,68),(72,62)],4,(176,208,120,255),O)
+        for x,y,r in((54,59,6.6),(74,59,6.6),(59,53,6.8),(69,53,6.8),(64,59,7)): v.ell(x,y,r,r,(74,146,72,255),O)
+        for x,y in((58,51),(68,51),(53,58),(73,58),(63,57)): v.ell(x,y,2.2,1.7,(116,186,98,255))
+    im=v.im
+    if bites and food!='noodles':
+        solid=im.getchannel('A'); hole=Image.new('L',im.size); rim=Image.new('L',im.size); dh,dr=ImageDraw.Draw(hole),ImageDraw.Draw(rim)
+        spots=[(48,53,5.5),(50,61,5.5),(56,48,5.5)]+([(58,58,7),(62,50,6),(54,68,7),(62,64,5),(68,46,5)] if bites>1 else [])
+        for x,y,r in spots:
+            for d,q in((dh,r),(dr,r+1.7)): d.ellipse([(x-q)*S,(y-q)*S,(x+q)*S,(y+q)*S],fill=255)
+        ink=Image.new('RGBA',im.size,INK); ink.putalpha(ImageChops.multiply(rim,solid)); im=Image.alpha_composite(im,ink); im.putalpha(ImageChops.subtract(im.getchannel('A'),hole))
+    low=dict(cookie=79.5,pizza=82.2,noodles=78,strawberry=80,broccoli=82.8)[food]+1      # his snacks stand on the very bottom
+    im=im.crop((44*S,int((low-40)*S),84*S,int((low-40)*S)+40*S)).resize((160,160),Image.LANCZOS)
+    al=im.getchannel('A').filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.GaussianBlur(.7)); h=Image.new('RGBA',im.size,(255,255,255,0)); h.putalpha(al); h.alpha_composite(im); return h
+FOODS=['cookie','pizza','noodles','strawberry','broccoli']
 
 def one(job):
     kind,a,out=job
@@ -366,9 +408,12 @@ def one(job):
 if __name__=='__main__':
     from multiprocessing import Pool
     out=sys.argv[1]
+    d=os.path.join(out,'..','ui','snacks'); os.makedirs(d,exist_ok=True)
+    for f in FOODS:
+        for b in range(3): snack(f,b).save(f'{d}/{f}_{b}.png')
     for kind,(_,nm,_) in PACKS.items():
         d=os.path.join(out,kind); os.makedirs(d,exist_ok=True)
-        T=[f'name = "{nm}"','author = "Grumble project"','size = 256      # every picture is this many pixels wide and tall','feet = 238      # how far down his feet are','wall = 190      # where his hands touch a wall when he climbs','']
+        T=[f'name = "{nm}"','author = "Grumble project"','size = 256      # every picture is this many pixels wide and tall','feet = 238      # how far down his feet are','wall = 190      # where his hands touch a wall when he climbs',f'hand = [{(GX+EAT[kind][1][0])*2}, {(GY+EAT[kind][1][1])*2}]      # where the snack is while he eats',f'favorite = "{FAVORITE[kind]}"','']
         for a,(n,fps,lp) in ANIMS.items(): T+=[f'[moves.{a}]',f'frames = {n}',f'fps = {fps}']+([] if lp else ['loop = false'])+['']
         says=os.path.join(d,'says.toml')      # hand-written lines live next to the pictures
         if os.path.exists(says): T.append(open(says).read())

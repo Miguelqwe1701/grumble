@@ -5,8 +5,12 @@ use std::path::Path;
 #[serde(default)]
 pub struct Settings {
     pub pack: String,
+    /// The second gremlin: empty for nobody, "same", or the name of a pack.
+    pub second: String,
     pub size: String,
     pub steal_mouse: bool,
+    /// He may push and pull windows around.
+    pub drag_windows: bool,
     pub react: bool,
     pub watch_ai: bool,
     pub bouncy: bool,
@@ -18,7 +22,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { pack: "migood".into(), size: "normal".into(), steal_mouse: true, react: true, watch_ai: true, bouncy: false, discord: None, hide_in_fullscreen: true }
+        Self { pack: "migood".into(), second: String::new(), size: "normal".into(), steal_mouse: true, drag_windows: true, react: true, watch_ai: true, bouncy: false, discord: None, hide_in_fullscreen: true }
     }
 }
 

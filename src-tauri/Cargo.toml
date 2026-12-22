@@ -1,6 +1,6 @@
 [package]
 name = "grumble"
-version = "0.1.2"
+version = "0.1.3"
 description = "A grumpy little gremlin who lives on your screen"
 license = "MIT"
 edition = "2021"

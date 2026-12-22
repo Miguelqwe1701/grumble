@@ -21,6 +21,8 @@ author = "You"
 size = 256      # every picture is this many pixels wide and tall
 feet = 238      # how far down his feet are, in pixels
 wall = 190      # where his hands touch a wall when he climbs (you can leave this out)
+hand = [160, 150]    # where his hand is when he eats (you can leave this out)
+favorite = "cookie"  # or pizza, noodles, strawberry, broccoli
 
 [moves.idle]
 frames = 4      # how many pictures
@@ -44,14 +46,16 @@ held = ["Put me down!"]
 
 Only `idle` and `walk` are needed. If one is missing, he uses the closest one you have.
 
-`idle` `walk` `climb` `nap` `fall` `tumble` `land` `held` `steal` `bored` `sleepy` `angry` `happy` `sit` `dance` `cover` `watch` `game` `laptop` `juggle`
+`idle` `walk` `climb` `nap` `fall` `tumble` `land` `held` `steal` `bored` `sleepy` `angry` `happy` `sit` `dance` `cover` `watch` `game` `laptop` `juggle` `eat`
 
-(`tumble` is for flying after a throw. Draw him upright, the app spins him. `cover` is for covering his ears when you type fast. `watch` is for watching you play, and `game` is him playing.)
+(`tumble` is for flying after a throw. Draw him upright, the app spins him. `cover` is for covering his ears when you type fast. `watch` is for watching you play, and `game` is him playing. For `eat`, leave his hand empty: the app puts the snack there.)
 
 ## Things he can say
 
-`hello` `idle` `bored` `sleepy` `angry` `happy` `nap` `wake` `held` `thrown` `land` `shaken` `climb` `steal` `pet` `typing` `browser` `code` `game` `music` `video` `chat` `art` `back` `late` `morning` `battery` `windows` `bounce` `hop` `watching` `playing` `time` `hour` `ai` `ai_start` `ai_busy` `ai_done` `ai_asks` `christmas` `newyear` `halloween` `call_start` `call_end` `share_start` `share_end` `sharing` `chatty` `silent` `loud` `ask_discord` `yes` `no`
+`hello` `idle` `bored` `sleepy` `angry` `happy` `nap` `wake` `held` `thrown` `land` `shaken` `climb` `steal` `pet` `typing` `browser` `code` `game` `music` `video` `chat` `art` `back` `late` `morning` `battery` `windows` `bounce` `hop` `watching` `playing` `time` `hour` `ai` `ai_start` `ai_busy` `ai_done` `ai_asks` `christmas` `newyear` `halloween` `call_start` `call_end` `share_start` `share_end` `sharing` `chatty` `silent` `loud` `ask_discord` `yes` `no` `drag` `stuck`
 
-You can write `{time}` in a line, and he says the real time there. Popular games can have their own lines too: `roblox` `minecraft` `fortnite` `valorant` `geometrydash` `terraria`
+Food and friends: `hungry` `yum` `favorite` `yuck` `full` `stuffed` `too_far` `lost_snack` `friend` `hello_friend` `missed` `memory` `meet` `argue` `argue_back` `together` `tag` `shove` `shoved`
+
+You can write `{time}` in a line, and he says the real time there. `{meals}`, `{pets}`, `{throws}` and `{days}` turn into how often you did that, and for how many days he knows you. Popular games can have their own lines too: `roblox` `minecraft` `fortnite` `valorant` `geometrydash` `terraria`
 
 If something is wrong with your pack, he tells you what to fix.

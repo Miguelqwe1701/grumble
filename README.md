@@ -6,6 +6,16 @@ A grumpy little gremlin who lives on your screen.
 
 He walks on your windows, climbs them, naps, and steals your mouse for a second. You can grab him, swing him around and throw him. He spins, bounces off the walls and rolls, then gets mad about it. If you rub the mouse on him, he secretly likes it.
 
+## Feed him
+
+Right click him and pick **Feed**. A snack falls down, and he runs or jumps to get it. Everyone has a favorite, and nobody likes broccoli (well, almost nobody).
+
+He remembers you, even after a restart. Feed him and pet him, and he gets more hearts. With more hearts he says nicer things and steals your mouse less often. Throw him around and he likes you a bit less. You can see his tummy and hearts at the top of his menu.
+
+## Two gremlins
+
+Pick **Second gremlin** in the menu. It can be another one, or the same one twice. They argue, dance, play tag, shove each other and fight over snacks.
+
 ## What he reacts to
 
 - Typing very fast (he covers his ears)
@@ -17,9 +27,9 @@ He walks on your windows, climbs them, naps, and steals your mouse for a second.
 - You leaving and coming back
 - Late nights, early mornings, low battery, way too many windows
 
-**What he can see:** the program's name (like `spotify`), where windows are, where the mouse is, *when* something was pressed, and how hard AI programs are working. **What he never looks at:** which keys you press, window titles, your chats, your notifications, what's on your screen, or your files. He has no internet code, so nothing is sent anywhere. The only things he saves are his own settings and packs. You can turn reactions off in his menu.
+**What he can see:** the program's name (like `spotify`), where windows are, where the mouse is, *when* something was pressed, and how hard AI programs are working. **What he never looks at:** which keys you press, window titles, your chats, your notifications, what's on your screen, or your files. He has no internet code, so nothing is sent anywhere. The only things he saves are his own settings, your packs, and what he remembers about you (how often you fed, petted and threw him, and when you met). You can turn reactions off in his menu.
 
-**Discord calls are off until you say yes.** Then he sees three more things: if Discord is using your microphone, how loud it is (just a number, like a volume meter), and if Discord is making video, which usually means you share your screen or your camera is on. He never hears, records or saves any sound, and he can't see who you talk to. On Linux he only sees that you are in a call.
+**Discord calls are off until you say yes.** Then he sees three more things: if Discord is using your microphone, how loud it is (just a number, like a volume meter), and if you share your screen. For that he looks for a helper inside Discord with the name `golive-thumbnail`, and at how busy Discord keeps the graphics card with making video (a camera can look the same). He doesn't see the video. He never hears, records or saves any sound, and he can't see who you talk to. On Linux he only sees that you are in a call.
 
 ## His menu
 
@@ -27,6 +37,7 @@ Right click him, or click his icon near the clock.
 
 - **Behave** hides him. Click it again, or start Grumble again, to bring him back.
 - **Gremlin** picks who lives on your screen: Migood, Grumble, Sticky, Burnt Toast or Wisp.
+- **Drag my windows** lets him push, pull and ride your windows around. He waits until your hands are off the mouse and keyboard, never pushes a window off the screen, and leaves big (maximized) windows, games and screen shares alone. Click it to turn it off.
 - You can also change his size, stop the mouse stealing, and start him with the PC.
 - **Extra bouncy** makes him bounce for much longer.
 - When a game is fullscreen, he jumps to your other monitor. With only one monitor, he hides.
@@ -52,6 +63,8 @@ python3 tools/draw_packs.py packs   # draw the built-in gremlins again (needs Pi
 ```
 
 - `src-tauri/src/brain.rs` is how he moves and feels
+- `src-tauri/src/food.rs` is snacks and what he remembers
+- `src-tauri/src/duo.rs` is what two gremlins do together
 - `src-tauri/src/react.rs` is what he notices
 - `src-tauri/src/platform/` is the Windows and Linux parts
 - `ui/` only draws him

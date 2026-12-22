@@ -9,7 +9,7 @@ static BUILT_IN: Dir = include_dir!("$CARGO_MANIFEST_DIR/../packs");
 const COMMON_LINES: &str = include_str!("lines.toml");
 
 /// Every move he knows. Only `idle` and `walk` are needed; the rest fall back.
-const MOVES: [(&str, &str); 20] = [
+const MOVES: [(&str, &str); 21] = [
     ("idle", "idle"),
     ("walk", "idle"),
     ("climb", "walk"),
@@ -30,6 +30,7 @@ const MOVES: [(&str, &str); 20] = [
     ("game", "sit"),
     ("laptop", "sit"),
     ("juggle", "happy"),
+    ("eat", "sit"),
 ];
 
 const MAX_FRAMES: usize = 60;
@@ -38,9 +39,12 @@ const MAX_BYTES: u64 = 4 * 1024 * 1024;
 
 #[derive(Deserialize)]
 struct PackFile {
+    name: String,
     size: u32,
     feet: f64,
     wall: Option<f64>,
+    hand: Option<[f64; 2]>,
+    favorite: Option<String>,
     moves: HashMap<String, MoveFile>,
     #[serde(default)]
     says: HashMap<String, Vec<String>>,
@@ -74,9 +78,13 @@ struct Picture {
 const GRID: usize = 64;
 
 pub struct Pack {
+    pub name: String,
     size: f64,
     feet: f64,
     wall: f64,
+    hand: (f64, f64),
+    /// The snack he likes best.
+    pub favorite: String,
     moves: HashMap<String, Move>,
     says: HashMap<String, Vec<String>>,
 }
@@ -115,6 +123,11 @@ impl Pack {
         self.feet / self.size
     }
 
+    /// Where he holds a snack, as parts of the picture, when he looks right.
+    pub fn hand(&self) -> (f64, f64) {
+        self.hand
+    }
+
     /// How far in front of his middle his hands touch a wall.
     pub fn wall_offset(&self) -> f64 {
         self.wall / self.size - 0.5
@@ -134,6 +147,8 @@ impl Pack {
         if !(0.0..=size).contains(&file.feet) || !(0.0..=size).contains(&wall) {
             return Err("feet and wall must be inside the picture".into());
         }
+        let hand = file.hand.map_or((0.6, 0.6), |[x, y]| ((x / size).clamp(0.0, 1.0), (y / size).clamp(0.0, 1.0)));
+        let favorite = file.favorite.unwrap_or_else(|| "cookie".into());
         let mut moves = HashMap::new();
         for (name, m) in file.moves {
             // Only known names, so a pack can never point at some other file.
@@ -164,7 +179,7 @@ impl Pack {
             v.iter_mut().for_each(|s| *s = s.chars().take(120).collect());
             says.insert(k, v);
         }
-        Ok(Self { size, feet: file.feet, wall, moves, says })
+        Ok(Self { name: file.name.chars().take(40).collect(), size, feet: file.feet, wall, hand, favorite, moves, says })
     }
 }
 

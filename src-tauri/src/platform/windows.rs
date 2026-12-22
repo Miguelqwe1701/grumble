@@ -1,26 +1,27 @@
 use super::{Battery, Clock, Eyes, Front, Seen};
 use crate::brain::{Rect, Win};
-use std::{ffi::c_void, mem::{size_of, zeroed}};
+use std::{cell::RefCell, ffi::c_void, mem::{size_of, zeroed}};
 use windows_sys::Win32::{
-    Foundation::{CloseHandle, FILETIME, HWND, INVALID_HANDLE_VALUE, LPARAM, POINT, RECT},
+    Foundation::{CloseHandle, LocalFree, FILETIME, HWND, INVALID_HANDLE_VALUE, LPARAM, POINT, RECT},
     Graphics::{
         Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS},
         Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST},
     },
     System::{
         Diagnostics::ToolHelp::{
-            CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+            CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, Thread32First, Thread32Next, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+            TH32CS_SNAPTHREAD, THREADENTRY32,
         },
         Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS},
         SystemInformation::{GetLocalTime, GetTickCount},
-        Threading::{GetCurrentProcessId, GetProcessTimes, OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION},
+        Threading::{GetCurrentProcessId, GetProcessTimes, GetThreadDescription, OpenProcess, OpenThread, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION, THREAD_QUERY_LIMITED_INFORMATION},
     },
     UI::{
         Input::KeyboardAndMouse::{GetAsyncKeyState, GetLastInputInfo, LASTINPUTINFO, VK_LBUTTON, VK_RBUTTON},
         WindowsAndMessaging::{
             EnumWindows, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongW, GetWindowRect,
-            GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetCursorPos, SetWindowPos, GWL_EXSTYLE,
-            GWL_STYLE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER, WS_CAPTION, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+            GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, KillTimer, SetTimer, SetCursorPos, SetWindowPos, GWL_EXSTYLE,
+            GWL_STYLE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, WS_CAPTION, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
         },
     },
 };
@@ -50,6 +51,38 @@ pub fn name_of(pid: u32) -> String {
         }
     }
     app
+}
+
+/// Does this program have a worker (a thread) with this name right now?
+pub fn has_worker(pid: u32, name: &str) -> bool {
+    let name: Vec<u16> = name.encode_utf16().collect();
+    let mut found = false;
+    unsafe {
+        let all = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        if all == INVALID_HANDLE_VALUE {
+            return false;
+        }
+        let mut e: THREADENTRY32 = zeroed();
+        e.dwSize = size_of::<THREADENTRY32>() as u32;
+        let mut more = Thread32First(all, &mut e);
+        while more != 0 && !found {
+            if e.th32OwnerProcessID == pid {
+                let t = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, 0, e.th32ThreadID);
+                if !t.is_null() {
+                    let mut text = std::ptr::null_mut();
+                    if GetThreadDescription(t, &mut text) >= 0 && !text.is_null() {
+                        let len = (0..).take_while(|i| *text.add(*i) != 0).count();
+                        found = std::slice::from_raw_parts(text, len) == name;
+                        LocalFree(text.cast());
+                    }
+                    CloseHandle(t);
+                }
+            }
+            more = Thread32Next(all, &mut e);
+        }
+        CloseHandle(all);
+    }
+    found
 }
 
 /// The desktop and taskbar are not windows he can stand on.
@@ -113,7 +146,8 @@ unsafe extern "system" fn add(h: HWND, out: LPARAM) -> i32 {
         return 1;
     }
     if let Some(r) = frame(h).filter(|r| r.right - r.left > 80 && r.bottom - r.top > 40) {
-        out.push(Seen { win: Win { id: h as usize as u64, rect: to_rect(r) }, full: is_full(h) });
+        let full = is_full(h);
+        out.push(Seen { win: Win { id: h as usize as u64, rect: to_rect(r) }, full, fixed: full || IsZoomed(h) != 0 });
     }
     1
 }
@@ -125,6 +159,25 @@ unsafe extern "system" fn add(h: HWND, out: LPARAM) -> i32 {
 pub fn place(h: isize, (x, y): (i32, i32), (wide, tall): (u32, u32)) {
     let how = SWP_ASYNCWINDOWPOS | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOZORDER;
     unsafe { SetWindowPos(h as HWND, std::ptr::null_mut(), x, y, wide as i32, tall as i32, how) };
+}
+
+type Job = Box<dyn FnOnce()>;
+thread_local! {
+    static JOBS: RefCell<Vec<Job>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Run this on the current thread in a moment, straight from the Windows message loop.
+///
+/// An open menu blocks whoever opened it. When that is one of Tauri's own events, all
+/// other events wait for the menu too, and he freezes. A timer does not have that problem.
+pub fn soon(job: impl FnOnce() + 'static) {
+    unsafe extern "system" fn ring(_: HWND, _: u32, id: usize, _: u32) {
+        KillTimer(std::ptr::null_mut(), id);
+        let jobs = JOBS.with_borrow_mut(std::mem::take);
+        jobs.into_iter().for_each(|job| job());
+    }
+    JOBS.with_borrow_mut(|j| j.push(Box::new(job)));
+    unsafe { SetTimer(std::ptr::null_mut(), 0, 1, Some(ring)) };
 }
 
 /// The real size of his window.
@@ -161,6 +214,18 @@ impl Eyes for Desktop {
 
     fn move_cursor(&mut self, x: f64, y: f64) {
         unsafe { SetCursorPos(x as i32, y as i32) };
+    }
+
+    fn move_window(&mut self, id: u64, x: f64, y: f64) {
+        let h = id as usize as HWND;
+        unsafe {
+            // Windows adds an invisible border around most windows.
+            let mut all: RECT = zeroed();
+            let Some(seen) = frame(h).filter(|_| GetWindowRect(h, &mut all) != 0) else { return };
+            let (x, y) = (x.round() as i32 - (seen.left - all.left), y.round() as i32 - (seen.top - all.top));
+            let how = SWP_ASYNCWINDOWPOS | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOZORDER | SWP_NOSIZE;
+            SetWindowPos(h, std::ptr::null_mut(), x, y, 0, 0, how);
+        }
     }
 
     fn front(&mut self) -> Front {

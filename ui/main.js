@@ -1,5 +1,8 @@
 // This page only draws what Rust tells it to. All the thinking is in src-tauri/src/brain.rs.
-const { core: { invoke, convertFileSrc }, event: { listen } } = window.__TAURI__;
+const { core: { invoke, convertFileSrc }, webviewWindow: { getCurrentWebviewWindow } } = window.__TAURI__;
+// Only news for this window. There can be another gremlin in another one.
+const me = getCurrentWebviewWindow();
+const listen = (name, then) => me.listen(name, then);
 const him = document.getElementById("him");
 const say = document.getElementById("say");
 const pen = him.getContext("2d");
@@ -54,7 +57,7 @@ listen("say", ({ payload }) => {
   document.getElementById("ask").hidden = !payload[2];
   say.style.setProperty("--dx", payload[1] + "px");
 });
-invoke("ready").then(look);
+invoke("ready").then((l) => l && look(l));
 
 for (const id of ["yes", "no"]) {
   document.getElementById(id).addEventListener("click", () => invoke("answer", { yes: id === "yes" }));

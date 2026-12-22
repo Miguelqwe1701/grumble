@@ -1,4 +1,6 @@
 mod brain;
+mod duo;
+mod food;
 mod call;
 mod pack;
 mod platform;
@@ -6,13 +8,16 @@ mod react;
 mod settings;
 
 use brain::{Brain, Event, Rect, World};
+use duo::Duo;
+use food::{Memory, Snack};
 use pack::Pack;
 use call::CallWatch;
 use platform::{Desktop, Ears, Eyes, Front, Seen};
 use react::Senses;
 use settings::Settings;
 use std::{
-    path::PathBuf,
+    collections::VecDeque,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard},
     time::{Duration, Instant},
 };
@@ -30,18 +35,137 @@ const TALK_H: f64 = 92.0;
 /// Room under his feet, so nothing is cut off while he spins.
 const UNDER: f64 = 0.2;
 
-struct Inner {
+/// One gremlin, and there can be two.
+struct Gremlin {
+    /// New for every gremlin that moves in, so a window never shows the wrong one.
+    id: u32,
     brain: Brain,
     pack: Pack,
-    /// Goes up when the pack changes, so old pictures are not reused.
+    pack_id: String,
+    /// Changes with the pack, so old pictures are not reused.
     pack_no: u32,
-    settings: Settings,
-    behave: bool,
+    /// His name in the memory file.
+    key: String,
     /// The page that draws him has loaded.
     ready: bool,
+    /// The lines for his first words, until he has said them.
+    greet: Option<&'static str>,
+    scale: f64,
+}
+
+struct Inner {
+    gremlins: Vec<Gremlin>,
+    last_no: u32,
+    settings: Settings,
+    memory: Memory,
+    behave: bool,
     /// What an AI told us with `--ai`, waiting to be used.
     ai_news: Vec<String>,
     world: World,
+    /// Snacks that still have to fall, and the one that is out now.
+    feed: VecDeque<&'static str>,
+    snack: Option<Snack>,
+    /// The page that draws snacks has loaded.
+    plate_ready: bool,
+}
+
+/// The windows they live in.
+const LABELS: [&str; 2] = ["gremlin", "gremlin2"];
+
+fn now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+}
+
+impl Inner {
+    /// How each of them is doing, for the menu.
+    fn status(&self) -> Vec<String> {
+        let line = |g: &Gremlin| {
+            let hearts = g.brain.life.hearts();
+            format!("{}: {}  {}{}", g.pack.name, g.brain.life.tummy(), "\u{2665}".repeat(hearts), "\u{2661}".repeat(5 - hearts))
+        };
+        self.gremlins.iter().map(line).collect()
+    }
+
+    fn next_no(&mut self) -> u32 {
+        self.last_no += 1;
+        self.last_no
+    }
+
+    fn move_in(&mut self, pack_id: &str, pack: Pack, key: String) {
+        let (id, pack_no) = (self.next_no(), self.next_no());
+        let mut brain = Brain::new(fastrand::u64(..));
+        brain.life = self.memory.get(&key);
+        let greet = match brain.life.wake(now()) {
+            _ if !self.gremlins.is_empty() && brain.life.meals == 0 => "meet",
+            Some(hours) if hours > 40.0 => "missed",
+            Some(_) if brain.life.hearts() >= 3 => "hello_friend",
+            _ => "hello",
+        };
+        self.gremlins.push(Gremlin { id, brain, pack, pack_id: pack_id.into(), pack_no, key, ready: false, greet: Some(greet), scale: 1.0 });
+    }
+
+    /// Give a gremlin another look. The new one has his own memory.
+    fn dress(&mut self, n: usize, pack_id: &str, pack: Pack, key: String) {
+        self.remember();
+        let pack_no = self.next_no();
+        let mut life = self.memory.get(&key);
+        life.wake(now());
+        let g = &mut self.gremlins[n];
+        (g.pack, g.pack_id, g.pack_no, g.key, g.brain.life) = (pack, pack_id.into(), pack_no, key, life);
+        g.brain.say(&g.pack, "hello", true);
+    }
+
+    /// Make the second gremlin match the settings: gone, the same, or another one.
+    fn seat_second(&mut self, packs: &Path) -> Result<(), String> {
+        let want = match self.settings.second.as_str() {
+            "" => {
+                self.remember();
+                self.gremlins.truncate(1);
+                return Ok(());
+            }
+            "same" => self.gremlins[0].pack_id.clone(),
+            id => id.to_string(),
+        };
+        let key = if want == self.gremlins[0].pack_id { format!("{want}-2") } else { want.clone() };
+        match self.gremlins.get(1) {
+            Some(g) if g.pack_id == want && g.key == key => {}
+            Some(_) => {
+                let pack = pack::load(&want, packs)?;
+                self.dress(1, &want, pack, key);
+            }
+            None => {
+                let pack = pack::load(&want, packs)?;
+                self.move_in(&want, pack, key);
+            }
+        }
+        Ok(())
+    }
+
+    /// Somebody picked a snack in the menu.
+    fn order(&mut self, food: &str) {
+        let Some((food, _)) = food::FOODS.iter().find(|f| f.0 == food) else { return };
+        if self.gremlins.iter().all(|g| g.brain.life.stuffed()) {
+            let g = &mut self.gremlins[0];
+            g.brain.say(&g.pack, "stuffed", true);
+        } else if self.feed.len() < 5 {
+            self.feed.push_back(food);
+        }
+    }
+
+    /// Put what they know into the memory. Saving it to disk is separate.
+    fn remember(&mut self) {
+        let now = now();
+        for g in &mut self.gremlins {
+            g.brain.life.seen = now;
+            self.memory.put(&g.key, &g.brain.life);
+        }
+    }
+
+    /// Set the world to how this gremlin sees it. Screens can have different scales.
+    fn world_of(&mut self, n: usize) {
+        self.world.scale = self.gremlins[n].scale;
+        self.world.size = BODY * self.settings.zoom() * self.world.scale;
+    }
 }
 
 #[derive(Clone)]
@@ -71,22 +195,42 @@ struct Look {
     moves: Vec<(String, usize)>,
 }
 
-fn look(i: &Inner) -> Look {
+fn look(g: &Gremlin, zoom: f64) -> Look {
     Look {
-        no: i.pack_no,
-        body: BODY * i.settings.zoom(),
-        feet: i.pack.feet(),
+        no: g.pack_no,
+        body: BODY * zoom,
+        feet: g.pack.feet(),
         under: UNDER,
         middle: brain::MIDDLE,
-        moves: i.pack.moves().map(|(k, m)| (k.clone(), m.frames)).collect(),
+        moves: g.pack.moves().map(|(k, m)| (k.clone(), m.frames)).collect(),
     }
 }
 
+/// Which gremlin lives in this window?
+fn index(window: &tauri::Window, i: &Inner) -> Option<usize> {
+    LABELS.iter().position(|l| *l == window.label()).filter(|n| *n < i.gremlins.len())
+}
+
 #[tauri::command]
-fn ready(g: tauri::State<Grumble>) -> Look {
-    let mut i = g.lock();
-    i.ready = true;
-    look(&i)
+fn ready(window: tauri::Window, g: tauri::State<Grumble>) -> Option<Look> {
+    let i = &mut *g.lock();
+    let n = index(&window, i)?;
+    i.gremlins[n].ready = true;
+    Some(look(&i.gremlins[n], i.settings.zoom()))
+}
+
+/// What the snack window shows: the snack, bites taken, which way, and its size.
+type SnackLook = (&'static str, usize, bool, f64);
+
+fn snack_look(i: &Inner) -> Option<SnackLook> {
+    i.snack.as_ref().map(|s| (s.food, s.bites, s.right, food::SNACK * i.settings.zoom()))
+}
+
+#[tauri::command]
+fn snack(g: tauri::State<Grumble>) -> Option<SnackLook> {
+    let i = &mut *g.lock();
+    i.plate_ready = true;
+    snack_look(i)
 }
 
 /// The Yes or No button was clicked.
@@ -94,26 +238,31 @@ fn ready(g: tauri::State<Grumble>) -> Look {
 fn answer(app: AppHandle, g: tauri::State<Grumble>, yes: bool) {
     {
         let i = &mut *g.lock();
-        if !i.brain.asking() {
-            return;
-        }
+        let Some(him) = i.gremlins.iter_mut().find(|g| g.brain.asking()) else { return };
         i.settings.discord = Some(yes);
         i.settings.save(&g.dir);
-        i.brain.answered(&i.pack, if yes { "yes" } else { "no" });
+        him.brain.answered(&him.pack, if yes { "yes" } else { "no" });
     }
     refresh_tray(&app);
 }
 
 #[tauri::command]
-fn grab(g: tauri::State<Grumble>) {
+fn grab(window: tauri::Window, g: tauri::State<Grumble>) {
     let i = &mut *g.lock();
-    i.brain.grab(&i.pack);
+    if let Some(n) = index(&window, i) {
+        let him = &mut i.gremlins[n];
+        him.brain.grab(&him.pack);
+    }
 }
 
 #[tauri::command]
-fn drop_him(g: tauri::State<Grumble>) {
+fn drop_him(window: tauri::Window, g: tauri::State<Grumble>) {
     let i = &mut *g.lock();
-    i.brain.drop(&i.world, &i.pack);
+    if let Some(n) = index(&window, i) {
+        i.world_of(n);
+        let him = &mut i.gremlins[n];
+        him.brain.drop(&i.world, &him.pack);
+    }
 }
 
 /// The menu waits until it is closed. If it did that inside the page's own call, the page
@@ -122,17 +271,23 @@ fn drop_him(g: tauri::State<Grumble>) {
 async fn open_menu(window: tauri::Window, app: AppHandle) {
     let a = app.clone();
     let _ = app.run_on_main_thread(move || {
-        if let Ok(m) = build_menu(&a) {
-            let _ = m.popup(window);
-        }
+        let open = move || {
+            if let Ok(m) = build_menu(&a) {
+                let _ = m.popup(window);
+            }
+        };
+        #[cfg(windows)]
+        platform::soon(open);
+        #[cfg(not(windows))]
+        open();
     });
 }
 
 fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let g = app.state::<Grumble>();
-    let (s, behave) = {
+    let (s, behave, lives) = {
         let i = g.lock();
-        (i.settings.clone(), i.behave)
+        (i.settings.clone(), i.behave, i.status())
     };
     let check = |id: &str, text: &str, on: bool| CheckMenuItem::with_id(app, id, text, true, on, None::<&str>);
     let packs = Submenu::with_id(app, "packs", "Gremlin", true)?;
@@ -141,17 +296,35 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     }
     packs.append(&PredefinedMenuItem::separator(app)?)?;
     packs.append(&MenuItem::with_id(app, "folder", "Add your own...", true, None::<&str>)?)?;
+    let second = Submenu::with_id(app, "seconds", "Second gremlin", true)?;
+    second.append(&check("second:", "Nobody", s.second.is_empty())?)?;
+    second.append(&check("second:same", "Same as the first", s.second == "same")?)?;
+    second.append(&PredefinedMenuItem::separator(app)?)?;
+    for (id, name) in pack::list(&g.packs_dir()) {
+        second.append(&check(&format!("second:{id}"), &name, id == s.second)?)?;
+    }
+    let feed = Submenu::with_id(app, "feeds", "Feed", !behave)?;
+    for (id, name) in food::FOODS {
+        feed.append(&MenuItem::with_id(app, format!("feed:{id}"), name, true, None::<&str>)?)?;
+    }
     let size = Submenu::with_id(app, "sizes", "Size", true)?;
     for (id, name) in [("small", "Small"), ("normal", "Normal"), ("big", "Big")] {
         size.append(&check(&format!("size:{id}"), name, id == s.size)?)?;
     }
     let menu = Menu::new(app)?;
+    for line in lives {
+        menu.append(&MenuItem::new(app, line, false, None::<&str>)?)?;
+    }
+    menu.append(&feed)?;
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
     menu.append(&check("behave", "Behave (hide)", behave)?)?;
     menu.append(&packs)?;
+    menu.append(&second)?;
     menu.append(&size)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     if !g.wayland {
         menu.append(&check("steal", "Steal the mouse", s.steal_mouse)?)?;
+        menu.append(&check("drag", "Drag my windows", s.drag_windows)?)?;
     }
     menu.append(&check("react", "React to what I do", s.react)?)?;
     menu.append(&check("ai", "Watch my AI", s.watch_ai)?)?;
@@ -167,7 +340,12 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 fn on_menu(app: &AppHandle, id: &str) {
     let g = app.state::<Grumble>().inner().clone();
     match id {
-        "quit" => return app.exit(0),
+        "quit" => {
+            let i = &mut *g.lock();
+            i.remember();
+            i.memory.save(&g.dir);
+            return app.exit(0);
+        }
         "folder" => {
             let dir = g.packs_dir();
             let _ = std::fs::create_dir_all(&dir);
@@ -187,16 +365,20 @@ fn on_menu(app: &AppHandle, id: &str) {
                 "behave" => {
                     i.behave = !i.behave;
                     if !i.behave {
-                        i.brain.enter(&i.world);
+                        for n in 0..i.gremlins.len() {
+                            i.world_of(n);
+                            i.gremlins[n].brain.enter(&i.world);
+                        }
                     }
                 }
                 "steal" => i.settings.steal_mouse = !i.settings.steal_mouse,
+                "drag" => i.settings.drag_windows = !i.settings.drag_windows,
                 "react" => i.settings.react = !i.settings.react,
                 "ai" => i.settings.watch_ai = !i.settings.watch_ai,
                 "discord" => {
                     i.settings.discord = Some(i.settings.discord != Some(true));
-                    if i.brain.asking() {
-                        i.brain.bubble = None;
+                    for g in i.gremlins.iter_mut().filter(|g| g.brain.asking()) {
+                        g.brain.bubble = None;
                     }
                 }
                 "bouncy" => i.settings.bouncy = !i.settings.bouncy,
@@ -204,18 +386,31 @@ fn on_menu(app: &AppHandle, id: &str) {
                 _ => {
                     if let Some(size) = id.strip_prefix("size:") {
                         i.settings.size = size.into();
+                    } else if let Some(food) = id.strip_prefix("feed:") {
+                        i.order(food);
+                        return;
                     } else if let Some(p) = id.strip_prefix("pack:") {
                         match pack::load(p, &g.packs_dir()) {
                             Ok(new) => {
-                                i.pack = new;
-                                i.pack_no += 1;
                                 i.settings.pack = p.into();
-                                i.brain.say(&i.pack, "hello", true);
+                                i.dress(0, p, new, p.into());
                             }
-                            Err(why) => i.brain.shout(format!("That pack is broken: {why}")),
+                            Err(why) => i.gremlins[0].brain.shout(format!("That pack is broken: {why}")),
                         }
+                    } else if let Some(p) = id.strip_prefix("second:") {
+                        i.settings.second = p.into();
                     }
-                    let _ = app.emit("look", look(i));
+                    // The second one may have to change along with the first.
+                    if let Err(why) = i.seat_second(&g.packs_dir()) {
+                        i.settings.second.clear();
+                        i.gremlins.truncate(1);
+                        i.gremlins[0].brain.shout(format!("That pack is broken: {why}"));
+                    }
+                    i.memory.save(&g.dir);
+                    let zoom = i.settings.zoom();
+                    for (him, label) in i.gremlins.iter().zip(LABELS) {
+                        let _ = app.emit_to(label, "look", look(him, zoom));
+                    }
                 }
             }
             i.settings.save(&g.dir);
@@ -310,42 +505,282 @@ fn ai_word(args: &[String]) -> Option<String> {
     Some(args.get(at + 1).cloned().unwrap_or_default())
 }
 
-fn live(app: AppHandle, g: Grumble, win: WebviewWindow) {
+/// What to show of one gremlin right now.
+struct Shot {
+    id: u32,
+    pos: (i32, i32),
+    size: (u32, u32),
+    /// Move, picture number, looking right, and which pack.
+    frame: (String, usize, bool, u32),
+    /// Turned by this many degrees, and wide and tall in percent.
+    shape: (i32, i32, i32),
+    /// The words, how far to slide the bubble, and if it is a question.
+    say: Option<(String, i32, bool)>,
+    /// The mouse is on him, so he should get the clicks.
+    on_him: bool,
+}
+
+fn shot(him: &Gremlin, w: &World, zoom: f64, wayland: bool) -> Shot {
+    let (s, size, b) = (w.scale, w.size, &him.brain);
+    let (name, n) = b.frame(&him.pack);
+    let left = b.x - size / 2.0;
+    let top = b.y - size * him.pack.feet();
+    let on_him = b.is_held()
+        || wayland
+        || w.cursor.is_some_and(|c| {
+            if b.turned() {
+                // Good enough while he spins: a circle around his middle.
+                return (c.0 - b.x).hypot(c.1 - b.y + size * brain::MIDDLE) < size * 0.36;
+            }
+            let u = (c.0 - left) / size;
+            him.pack.solid(&name, n, if b.right { u } else { 1.0 - u }, (c.1 - top) / size)
+        });
+    let win_w = WIN_W.max(BODY * zoom) * s;
+    let say = b.bubble.as_ref().map(|talk| {
+        // Slide the bubble sideways if it would leave the screen.
+        let a = w.nearest_area(b.x, b.y - 1.0).unwrap_or(w.areas[0]);
+        let half = 118.0 * s;
+        let x = b.x.clamp(a.l + half, (a.r - half).max(a.l + half));
+        (talk.text.clone(), ((x - b.x) / s).round() as i32, talk.ask)
+    });
+    // While he asks something, his bubble can be clicked too.
+    let on_him = on_him
+        || w.cursor.zip(say.as_ref().filter(|t| t.2)).is_some_and(|(c, t)| {
+            (c.0 - b.x - f64::from(t.1) * s).abs() < 116.0 * s && c.1 < top + 4.0 * s && c.1 > top - TALK_H * s
+        });
+    let (angle, wide, tall) = b.shape();
+    Shot {
+        id: him.id,
+        pos: ((b.x - win_w / 2.0).round() as i32, (top - TALK_H * s).round() as i32),
+        size: (win_w.round() as u32, ((BODY * zoom * (1.0 + UNDER) + TALK_H) * s).round() as u32),
+        frame: (name, n, b.right, him.pack_no),
+        shape: (angle.round() as i32, (wide * 100.0).round() as i32, (tall * 100.0).round() as i32),
+        say,
+        on_him,
+    }
+}
+
+/// A see-through window on top of everything.
+fn open_window(app: &AppHandle, label: &str, page: &str, (wide, tall): (f64, f64)) -> Option<WebviewWindow> {
+    let win = WebviewWindowBuilder::new(app, label, WebviewUrl::App(page.into()))
+        .title("Grumble")
+        .inner_size(wide, tall)
+        .transparent(true)
+        .decorations(false)
+        .shadow(false)
+        .always_on_top(true)
+        .visible_on_all_workspaces(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .focused(false)
+        .focusable(false)
+        .visible(false)
+        .build()
+        .ok()?;
+    #[cfg(target_os = "linux")]
+    {
+        // Panels may sit anywhere and stay on top. Normal windows get pushed around.
+        let w = win.clone();
+        let _ = win.run_on_main_thread(move || {
+            use gtk::prelude::*;
+            if let Ok(w) = w.gtk_window() {
+                w.set_type_hint(gtk::gdk::WindowTypeHint::Dock);
+            }
+        });
+    }
+    Some(win)
+}
+
+/// One window, and what it showed last. Only changes are sent.
+struct View {
+    id: u32,
+    label: &'static str,
+    win: WebviewWindow,
+    mover: Mover,
+    through: ClickThrough,
+    born: Instant,
+    shown: bool,
+    pos: (i32, i32),
+    size: (u32, u32),
+    frame: (String, usize, bool, u32),
+    shape: (i32, i32, i32),
+    say: Option<(String, i32, bool)>,
+    /// Keep putting it in place for this many more seconds.
+    settle: f64,
+    /// On Wayland the clickable part still has to be set.
+    clip: bool,
+}
+
+impl View {
+    fn open(app: &AppHandle, label: &'static str, page: &str, size: (f64, f64), id: u32) -> Option<Self> {
+        let win = open_window(app, label, page, size)?;
+        Some(Self {
+            id,
+            label,
+            mover: Mover::new(&win),
+            win,
+            through: ClickThrough(None),
+            born: Instant::now(),
+            shown: false,
+            pos: (i32::MIN, i32::MIN),
+            size: (0, 0),
+            frame: Default::default(),
+            shape: (0, 100, 100),
+            say: None,
+            settle: 0.0,
+            clip: false,
+        })
+    }
+
+    fn hide(&mut self) {
+        if std::mem::take(&mut self.shown) {
+            let _ = self.win.hide();
+        }
+    }
+
+    fn place(&mut self, dt: f64, pos: (i32, i32), size: (u32, u32), check: bool) {
+        if size != self.size {
+            self.size = size;
+            self.clip = true;
+            let _ = self.win.set_size(PhysicalSize::new(size.0, size.1));
+            self.settle = 0.7;
+        } else if check && self.mover.wrong_size(size) {
+            self.settle = 0.1;
+        }
+        // The system may move or resize a window when it shows up or changes screens, so
+        // insist for a moment.
+        self.settle -= dt;
+        if pos != self.pos || self.settle > 0.0 {
+            self.pos = pos;
+            self.mover.go(&self.win, pos, size);
+        }
+    }
+
+    fn show(&mut self) {
+        if !self.shown {
+            self.shown = true;
+            self.settle = 0.7;
+            let _ = self.win.show();
+            self.through = ClickThrough(None);
+        }
+    }
+
+    fn update(&mut self, app: &AppHandle, dt: f64, new: Shot, check: bool) {
+        self.place(dt, new.pos, new.size, check);
+        if new.frame != self.frame {
+            let _ = app.emit_to(self.label, "frame", (&new.frame.0, new.frame.1, new.frame.2));
+            self.frame = new.frame;
+        }
+        if new.shape != self.shape {
+            self.shape = new.shape;
+            let _ = app.emit_to(self.label, "shape", new.shape);
+        }
+        if new.say != self.say {
+            let _ = app.emit_to(self.label, "say", &new.say);
+            self.say = new.say;
+        }
+        self.show();
+        self.through.set(&self.win, !new.on_him);
+    }
+}
+
+/// The snack window is wider than a snack, because Windows does not like tiny windows.
+/// `ui/snack.js` and `ui/style.css` count on these numbers.
+const SNACK_WIN: (f64, f64) = (160.0, 80.0);
+/// Close it when nobody was fed for this long.
+const SNACK_REST: f64 = 60.0;
+
+fn monitors_now(app: &AppHandle) -> Vec<Monitor> {
+    let main = app.primary_monitor().ok().flatten().map(|m| *m.position());
+    let mut v: Vec<_> = app.available_monitors().unwrap_or_default();
+    v.sort_by_key(|m| Some(*m.position()) != main);
+    #[allow(unused_mut)]
+    let mut out: Vec<Monitor> = v
+        .iter()
+        .map(|m| {
+            let a = m.work_area();
+            let (x, y) = (f64::from(a.position.x), f64::from(a.position.y));
+            Monitor {
+                area: Rect::new(x, y, x + f64::from(a.size.width), y + f64::from(a.size.height)),
+                scale: m.scale_factor(),
+            }
+        })
+        .collect();
+    // For testing without a second monitor: act as if there is one on the right.
+    #[cfg(debug_assertions)]
+    if std::env::var_os("GRUMBLE_TWO_SCREENS").is_some() && out.len() == 1 {
+        let (a, scale) = (out[0].area, out[0].scale);
+        out.push(Monitor { area: Rect::new(a.r, a.t, a.r + (a.r - a.l), a.b), scale });
+    }
+    out
+}
+
+/// The scale of the monitor at this spot. It can also be a bit outside, like high in the air.
+fn scale_at(monitors: &[Monitor], x: f64, y: f64) -> f64 {
+    let far = |m: &Monitor| m.area.distance(x, y);
+    monitors.iter().min_by(|a, b| far(a).total_cmp(&far(b))).map_or(1.0, |m| m.scale)
+}
+
+impl Inner {
+    /// Something happened. They both react, but only one of them talks about it.
+    fn tell(&mut self, e: Event) {
+        let talker = fastrand::usize(..self.gremlins.len());
+        for (n, g) in self.gremlins.iter_mut().enumerate() {
+            g.brain.mute = n != talker;
+            g.brain.event(e, &g.pack);
+            g.brain.mute = false;
+        }
+    }
+
+    /// Drop the next snack close to the hungriest one.
+    fn serve(&mut self) {
+        let Some(him) = self.gremlins.iter().min_by(|a, b| a.brain.life.full.total_cmp(&b.brain.life.full)) else { return };
+        let (b, s) = (&him.brain, him.scale);
+        let Some(a) = self.world.nearest_area(b.x, b.y - 1.0) else { return };
+        let Some(food) = self.feed.pop_front() else { return };
+        let side = if b.x > (a.l + a.r) / 2.0 { -1.0 } else { 1.0 };
+        let x = b.x + side * (110.0 + 90.0 * fastrand::f64()) * s;
+        self.snack = Some(Snack::drop(food, x, (b.y - 280.0 * s).max(a.t + 60.0 * s)));
+    }
+
+    /// The things they do together, and the snack.
+    fn together(&mut self, dt: f64, duo: &mut Duo) {
+        self.world_of(0);
+        let zoom = self.settings.zoom();
+        let mut who: Vec<_> = self.gremlins.iter_mut().map(|g| (&mut g.brain, &g.pack, BODY * zoom * g.scale)).collect();
+        if self.snack.as_mut().is_some_and(|s| !s.tick(dt, &self.world, &mut who)) {
+            self.snack = None;
+        }
+        duo.tick(dt, &self.world, &mut who, self.snack.is_some());
+        let eating = self.gremlins.iter().any(|g| g.brain.is_eating());
+        self.world.snack = self.snack.as_ref().filter(|s| s.landed && !eating).map(|s| (s.floor(), s.food));
+    }
+}
+
+fn live(app: &AppHandle, g: &Grumble) {
     let Some(mut eyes) = Desktop::new() else {
         eprintln!("Grumble cannot see this desktop. On Linux he needs X11 or XWayland.");
         return app.exit(1);
     };
     let mut senses = Senses::new();
-    let mut through = ClickThrough(None);
     let mut last = Instant::now();
-    let (mut t_wins, mut t_slow) = (0.0f64, 0.0f64);
+    let (mut t_wins, mut t_slow, mut t_ai, mut t_save) = (0.0f64, 0.0f64, 0.0f64, 60.0f64);
     let mut front = Front::default();
-    let mut shown = false;
-    let mut started = false;
-    let mut old_pos = (i32::MIN, i32::MIN);
-    let mut old_size = (0, 0);
-    let mut old_frame = (String::new(), 0, false, 0);
-    let mut old_say: Option<(String, i32, bool)> = None;
     let mut old_cursor = (0.0, 0.0);
-    let mut loose = 0.0;
-    let mut t_ai = 0.0f64;
-    let mut t_shape = 0.0f64;
-    let mut settle = 0.0f64;
     let mut monitors: Vec<Monitor> = Vec::new();
     let mut seen: Vec<Seen> = Vec::new();
     let mut game: Option<f64> = None;
-    let mut old_shape = (0, 100, 100);
-    let mut on_window = None;
-    let mover = Mover::new(&win);
+    let mut views: Vec<View> = Vec::new();
+    // Windows that are stood on or dragged. Those are followed more closely.
+    let mut follow: Vec<u64> = Vec::new();
+    let mut loose = [0.0; LABELS.len()];
+    let mut duo = Duo::new();
+    let mut plate: Option<View> = None;
+    let mut old_snack: Option<SnackLook> = None;
+    let mut t_plate = 0.0;
     let mut ears: Option<Ears> = None;
     let mut calls = CallWatch::default();
     let mut asked = false;
-
-    // Wait for the page, so his first words are not lost.
-    let born = Instant::now();
-    while !g.lock().ready && born.elapsed() < Duration::from_secs(5) {
-        std::thread::sleep(Duration::from_millis(30));
-    }
 
     loop {
         let dt = last.elapsed().as_secs_f64();
@@ -353,65 +788,55 @@ fn live(app: AppHandle, g: Grumble, win: WebviewWindow) {
         t_wins -= dt;
         t_slow -= dt;
         t_ai -= dt;
+        t_save -= dt;
 
         // Things that change slowly.
         let slow = t_slow <= 0.0;
         if slow {
             t_slow = 1.0;
             front = eyes.front();
-        }
-        if slow {
-            let main = app.primary_monitor().ok().flatten().map(|m| *m.position());
-            let mut v: Vec<_> = app.available_monitors().unwrap_or_default();
-            v.sort_by_key(|m| Some(*m.position()) != main);
-            monitors = v
-                .iter()
-                .map(|m| {
-                    let a = m.work_area();
-                    let (x, y) = (f64::from(a.position.x), f64::from(a.position.y));
-                    Monitor {
-                        area: Rect::new(x, y, x + f64::from(a.size.width), y + f64::from(a.size.height)),
-                        scale: m.scale_factor(),
-                    }
-                })
-                .collect();
-            // For testing without a second monitor: act as if there is one on the right.
-            #[cfg(debug_assertions)]
-            if std::env::var_os("GRUMBLE_TWO_SCREENS").is_some() && monitors.len() == 1 {
-                let (a, scale) = (monitors[0].area, monitors[0].scale);
-                monitors.push(Monitor { area: Rect::new(a.r, a.t, a.r + (a.r - a.l), a.b), scale });
-            }
+            monitors = monitors_now(app);
         }
         if t_wins <= 0.0 {
             seen = eyes.windows();
             t_wins = 0.2;
-        } else if let Some(id) = on_window {
-            // Follow the one he is on more closely, so he can ride along.
-            match (seen.iter_mut().find(|s| s.win.id == id), eyes.window(id)) {
-                (Some(s), Some(r)) => s.win.rect = r,
-                _ => t_wins = 0.0,
+        } else {
+            for id in &follow {
+                match (seen.iter_mut().find(|s| s.win.id == *id), eyes.window(*id)) {
+                    (Some(s), Some(r)) => s.win.rect = r,
+                    _ => t_wins = 0.0,
+                }
             }
         }
         if monitors.is_empty() {
             std::thread::sleep(Duration::from_millis(200));
             continue;
         }
+
+        // Every gremlin needs a window, and a window without a gremlin has to go.
+        let ids: Vec<u32> = g.lock().gremlins.iter().map(|g| g.id).collect();
+        for n in (0..views.len()).rev() {
+            if ids.get(n) != Some(&views[n].id) {
+                let _ = views.remove(n).win.destroy();
+            }
+        }
+        if let Some(id) = ids.get(views.len()) {
+            // When the old window is still closing this fails, and the next round tries again.
+            let size = (WIN_W, BODY * (1.0 + UNDER) + TALK_H);
+            views.extend(View::open(app, LABELS[views.len()], "index.html", size, *id));
+        }
         let cursor = eyes.cursor();
 
         let mut guard = g.lock();
         let i = &mut *guard;
-        // Use the scale of the monitor he is on.
-        // He can also be a bit outside of it, like high in the air.
-        let far = |m: &Monitor| m.area.distance(i.brain.x, i.brain.y - 1.0);
-        let here = monitors.iter().min_by(|a, b| far(a).total_cmp(&far(b))).unwrap_or(&monitors[0]);
-        i.world.scale = here.scale;
+        for him in &mut i.gremlins {
+            him.scale = scale_at(&monitors, him.brain.x, him.brain.y - 1.0);
+        }
         // Leave monitors with a fullscreen game alone, if he is asked to.
         let taken = |m: &Monitor| i.settings.hide_in_fullscreen && m.is_taken(&seen);
         let free: Vec<Rect> = monitors.iter().filter(|m| !taken(m)).map(|m| m.area).collect();
         let zoom = i.settings.zoom();
-        i.world.size = BODY * zoom * i.world.scale;
         i.world.can_climb = !g.wayland;
-        i.world.can_steal = !g.wayland && i.settings.steal_mouse;
 
         // With no free monitor left, he hides.
         let hide = i.behave || free.is_empty();
@@ -420,18 +845,22 @@ fn live(app: AppHandle, g: Grumble, win: WebviewWindow) {
         }
         if hide {
             // Finish being held first, so he never gets stuck to the mouse.
-            i.brain.drop(&i.world, &i.pack);
-            drop(guard);
-            if shown {
-                let _ = win.hide();
-                shown = false;
+            for n in 0..i.gremlins.len() {
+                i.world_of(n);
+                let him = &mut i.gremlins[n];
+                him.brain.drop(&i.world, &him.pack);
             }
+            i.snack = None;
+            i.feed.clear();
+            drop(guard);
+            views.iter_mut().chain(&mut plate).for_each(View::hide);
             std::thread::sleep(Duration::from_millis(400));
             last = Instant::now();
             continue;
         }
 
         i.world.wins = seen.iter().map(|s| s.win).collect();
+        i.world.fixed = seen.iter().filter(|s| s.fixed).map(|s| s.win.id).collect();
         i.world.bouncy = i.settings.bouncy;
         // Where is the game? A fullscreen one stays on, even when another app is in front.
         if !i.settings.react {
@@ -446,24 +875,17 @@ fn live(app: AppHandle, g: Grumble, win: WebviewWindow) {
         i.world.game = game;
         i.world.cursor = cursor.map(|c| c.0);
         i.world.mouse_down = cursor.is_some_and(|c| c.1);
-        if !started {
-            started = true;
-            i.brain.enter(&i.world);
-            i.brain.event(Event::Hello, &i.pack);
-            #[cfg(debug_assertions)]
-            if std::env::var_os("GRUMBLE_THIEF").is_some() {
-                i.brain.itch();
-            }
-        }
 
         // React to what the user is doing.
         let at = i.world.cursor.unwrap_or_default();
-        let mouse_used = at != old_cursor || i.world.mouse_down || i.brain.push_cursor.is_some();
+        let mouse_used = at != old_cursor || i.world.mouse_down || i.gremlins.iter().any(|g| g.brain.push_cursor.is_some());
         old_cursor = at;
         let idle = eyes.idle_ms();
         let quick = senses.quick(dt, idle, mouse_used);
         let clock = eyes.clock();
-        i.brain.time_text = react::say_time(clock);
+        for him in &mut i.gremlins {
+            him.brain.time_text = react::say_time(clock);
+        }
         let news = std::mem::take(&mut i.ai_news);
         if i.settings.watch_ai {
             let mut ai: Vec<Event> = news.iter().filter_map(|n| senses.ai.tell(n)).collect();
@@ -472,23 +894,19 @@ fn live(app: AppHandle, g: Grumble, win: WebviewWindow) {
                 ai.extend(senses.ai.look(2.0 - t_ai, &eyes.cpu(react::watch_ai), touching));
                 t_ai = 2.0;
             }
-            for e in ai {
-                i.brain.event(e, &i.pack);
-            }
+            ai.into_iter().for_each(|e| i.tell(e));
         }
         i.world.ai_busy = i.settings.watch_ai && senses.ai.busy;
         let slow_event = if slow { senses.slow(&front, eyes.battery(), clock, i.world.wins.len()) } else { None };
         if i.settings.react {
-            for e in quick.into_iter().chain(slow_event) {
-                i.brain.event(e, &i.pack);
-            }
+            quick.into_iter().chain(slow_event).for_each(|e| i.tell(e));
         }
 
         // Discord calls, only after a yes.
         if i.settings.discord == Some(true) {
             let now = ears.get_or_insert_with(Ears::open).now();
             if let Some(e) = calls.look(dt, now) {
-                i.brain.event(e, &i.pack);
+                i.tell(e);
             }
         } else if ears.take().is_some() {
             calls = CallWatch::default();
@@ -497,96 +915,111 @@ fn live(app: AppHandle, g: Grumble, win: WebviewWindow) {
         // Ask once, when Discord is open. On Wayland the buttons would not get clicks, so
         // there it can only be turned on in the menu.
         if slow && !asked && !g.wayland && i.settings.react && i.settings.discord.is_none() && call::is_discord(&front.app) {
-            let text = i.pack.lines("ask_discord").first().cloned().unwrap_or_default();
-            asked = i.brain.ask(&text, &i.world, TALK_H * i.world.scale);
+            i.world_of(0);
+            let him = &mut i.gremlins[0];
+            let text = him.pack.lines("ask_discord").first().cloned().unwrap_or_default();
+            asked = him.brain.ask(&text, &i.world, TALK_H * i.world.scale);
         }
 
-        // If the mouse button came up without us hearing about it, let him go.
-        loose = if i.brain.is_held() && !i.world.mouse_down { loose + dt } else { 0.0 };
-        if loose > 0.12 {
-            i.brain.drop(&i.world, &i.pack);
+        // Now each of them does one step.
+        let hands_off = idle.is_none_or(|ms| ms > 1200);
+        let mut shots = Vec::new();
+        for (n, view) in views.iter().enumerate() {
+            let Some(him) = i.gremlins.get(n).filter(|g| g.id == view.id) else { continue };
+            // Wait for the page, so his first words are not lost.
+            if !him.ready && view.born.elapsed() < Duration::from_secs(5) {
+                continue;
+            }
+            let thief = i.gremlins.iter().enumerate().any(|(o, g)| o != n && g.brain.is_thief());
+            let mover = i.gremlins.iter().enumerate().any(|(o, g)| o != n && g.brain.is_dragging());
+            let started = him.brain.is_dragging();
+            i.world_of(n);
+            i.world.can_steal = !g.wayland && i.settings.steal_mouse && !thief;
+            i.world.can_drag = !g.wayland && i.settings.drag_windows && !mover && !i.world.sharing && game.is_none() && (hands_off || started);
+            let him = &mut i.gremlins[n];
+            if let Some(topic) = him.greet.take() {
+                him.brain.enter(&i.world);
+                him.brain.say(&him.pack, topic, true);
+                #[cfg(debug_assertions)]
+                him.brain.itch(std::env::var_os("GRUMBLE_THIEF").is_some(), std::env::var_os("GRUMBLE_MOVER").is_some());
+            }
+            // If the mouse button came up without us hearing about it, let him go.
+            loose[n] = if him.brain.is_held() && !i.world.mouse_down { loose[n] + dt } else { 0.0 };
+            if loose[n] > 0.12 {
+                him.brain.drop(&i.world, &him.pack);
+            }
+            him.brain.tick(dt, &i.world, &him.pack);
+            if let Some((x, y)) = him.brain.push_cursor {
+                eyes.move_cursor(x, y);
+                old_cursor = (x.trunc(), y.trunc());
+            }
+            if let Some((id, x, y)) = him.brain.push_win {
+                eyes.move_window(id, x, y);
+            }
+            shots.push(shot(him, &i.world, zoom, g.wayland));
         }
 
-        i.brain.tick(dt, &i.world, &i.pack);
-        if let Some((x, y)) = i.brain.push_cursor {
-            eyes.move_cursor(x, y);
-            old_cursor = (x.trunc(), y.trunc());
+        // Snacks. The first one waits until its window is ready.
+        let want_plate = plate.is_none() && !i.feed.is_empty();
+        if want_plate {
+            i.plate_ready = false;
+        } else if i.snack.is_none() && plate.as_ref().is_some_and(|p| i.plate_ready || p.born.elapsed() > Duration::from_secs(4)) {
+            i.serve();
         }
+        if !shots.is_empty() {
+            i.together(dt, &mut duo);
+        }
+        let snack = snack_look(i);
+        let snack_at = i.snack.as_ref().map(|s| (s.x, s.y));
 
-        // Work out what to show.
-        let (s, size) = (i.world.scale, i.world.size);
-        let (name, n) = i.brain.frame(&i.pack);
-        let left = i.brain.x - size / 2.0;
-        let top = i.brain.y - size * i.pack.feet();
-        let on_him = i.brain.is_held()
-            || g.wayland
-            || i.world.cursor.is_some_and(|c| {
-                if i.brain.turned() {
-                    // Good enough while he spins: a circle around his middle.
-                    return (c.0 - i.brain.x).hypot(c.1 - i.brain.y + size * brain::MIDDLE) < size * 0.36;
-                }
-                let u = (c.0 - left) / size;
-                i.pack.solid(&name, n, if i.brain.right { u } else { 1.0 - u }, (c.1 - top) / size)
-            });
-        let win_w = WIN_W.max(BODY * zoom) * s;
-        let win_size = (win_w.round() as u32, ((BODY * zoom * (1.0 + UNDER) + TALK_H) * s).round() as u32);
-        let pos = ((i.brain.x - win_w / 2.0).round() as i32, (top - TALK_H * s).round() as i32);
-        let say = i.brain.bubble.as_ref().map(|b| {
-            // Slide the bubble sideways if it would leave the screen.
-            let a = i.world.nearest_area(i.brain.x, i.brain.y - 1.0).unwrap_or(i.world.areas[0]);
-            let half = 118.0 * s;
-            let x = i.brain.x.clamp(a.l + half, (a.r - half).max(a.l + half));
-            (b.text.clone(), ((x - i.brain.x) / s).round() as i32, b.ask)
-        });
-        // While he asks something, his bubble can be clicked too.
-        let on_him = on_him
-            || i.world.cursor.zip(say.as_ref().filter(|b| b.2)).is_some_and(|(c, b)| {
-                (c.0 - i.brain.x - f64::from(b.1) * s).abs() < 116.0 * s && c.1 < top + 4.0 * s && c.1 > top - TALK_H * s
-            });
-        let frame = (name, n, i.brain.right, i.pack_no);
-        let (angle, wide, tall) = i.brain.shape();
-        let shape = (angle.round() as i32, (wide * 100.0).round() as i32, (tall * 100.0).round() as i32);
-        let wait = i.brain.next_tick_ms();
-        on_window = i.brain.on_window();
+        if t_save <= 0.0 {
+            t_save = 60.0;
+            i.remember();
+            i.memory.save(&g.dir);
+        }
+        follow = i.gremlins.iter().filter_map(|g| g.brain.on_window()).chain(i.snack.as_ref().and_then(|s| s.ground)).collect();
+        follow.extend(i.gremlins.iter().filter_map(|g| g.brain.dragged()));
+        follow.sort_unstable();
+        follow.dedup();
+        let mut wait = i.gremlins.iter().map(|g| g.brain.next_tick_ms()).min().unwrap_or(100);
+        if snack.is_some() {
+            wait = wait.min(16);
+        }
+        // Opening a window waits for the main thread, and that one may want the lock.
         drop(guard);
+        if want_plate {
+            plate = View::open(app, "snack", "snack.html", SNACK_WIN, 0);
+        }
 
-        if win_size != old_size {
-            old_size = win_size;
-            t_shape = 0.0;
-            let _ = win.set_size(PhysicalSize::new(win_size.0, win_size.1));
-            settle = 0.7;
-        } else if slow && mover.wrong_size(win_size) {
-            settle = 0.1;
+        for new in shots {
+            let Some(view) = views.iter_mut().find(|v| v.id == new.id) else { continue };
+            view.update(app, dt, new, slow);
+            if g.wayland && std::mem::take(&mut view.clip) {
+                only_body_clicks(&view.win, BODY * zoom);
+            }
         }
-        // The system may move or resize a window when it shows up or changes screens, so
-        // insist for a moment.
-        settle -= dt;
-        if pos != old_pos || settle > 0.0 {
-            old_pos = pos;
-            mover.go(&win, pos, win_size);
+        if let Some(p) = &mut plate {
+            if let Some((x, y)) = snack_at {
+                t_plate = 0.0;
+                let s = scale_at(&monitors, x, y - 1.0);
+                let size = ((SNACK_WIN.0 * s).round() as u32, (SNACK_WIN.1 * s).round() as u32);
+                p.place(dt, ((x - SNACK_WIN.0 * s / 2.0).round() as i32, (y - SNACK_WIN.1 * s).round() as i32), size, slow);
+                if snack != old_snack {
+                    let _ = app.emit_to("snack", "snack", snack);
+                }
+                p.show();
+                p.through.set(&p.win, true);
+            } else {
+                p.hide();
+                t_plate += dt;
+            }
+            old_snack = snack;
         }
-        if frame != old_frame {
-            let _ = win.emit("frame", (&frame.0, frame.1, frame.2));
-            old_frame = frame;
-        }
-        if shape != old_shape {
-            old_shape = shape;
-            let _ = win.emit("shape", shape);
-        }
-        if say != old_say {
-            let _ = win.emit("say", &say);
-            old_say = say;
-        }
-        if !shown {
-            shown = true;
-            settle = 0.7;
-            let _ = win.show();
-            through = ClickThrough(None);
-        }
-        through.set(&win, !on_him);
-        if g.wayland && t_shape <= 0.0 {
-            t_shape = f64::MAX;
-            only_body_clicks(&win, BODY * zoom);
+        if t_plate > SNACK_REST {
+            t_plate = 0.0;
+            if let Some(p) = plate.take() {
+                let _ = p.win.destroy();
+            }
         }
         std::thread::sleep(Duration::from_millis(wait).saturating_sub(last.elapsed()));
     }
@@ -621,10 +1054,14 @@ pub fn run() {
         .register_uri_scheme_protocol("gremlin", |ctx, req| {
             // Addresses look like /3~walk~0: pack number, move, frame.
             let path = req.uri().path().trim_start_matches('/').replace("%7E", "~");
-            let mut parts = path.split('~').skip(1);
+            let mut parts = path.split('~');
+            let no = parts.next().and_then(|n| n.parse::<u32>().ok());
             let png = (|| {
                 let (name, i) = (parts.next()?, parts.next()?.parse().ok()?);
-                ctx.app_handle().state::<Grumble>().lock().pack.png(name, i).map(<[u8]>::to_vec)
+                let g = ctx.app_handle().state::<Grumble>();
+                let inner = g.lock();
+                let him = inner.gremlins.iter().find(|g| Some(g.pack_no) == no)?;
+                him.pack.png(name, i).map(<[u8]>::to_vec)
             })();
             let r = tauri::http::Response::builder();
             match png {
@@ -633,7 +1070,7 @@ pub fn run() {
             }
             .expect("simple response")
         })
-        .invoke_handler(tauri::generate_handler![ready, answer, grab, drop_him, open_menu])
+        .invoke_handler(tauri::generate_handler![ready, snack, answer, grab, drop_him, open_menu])
         .on_menu_event(|app, e| on_menu(app, e.id().as_ref()))
         .setup(move |app| {
             // `grumble --ai done` only passes on news. It never starts him.
@@ -647,44 +1084,24 @@ pub fn run() {
                 settings.pack = Settings::default().pack;
                 pack::built_in(&settings.pack)
             })?;
-            let g = Grumble {
-                inner: Arc::new(Mutex::new(Inner {
-                    brain: Brain::new(fastrand::u64(..)),
-                    pack,
-                    pack_no: 1,
-                    settings,
-                    behave: false,
-                    ready: false,
-                    ai_news: Vec::new(),
-                    world: World::default(),
-                })),
-                dir,
-                wayland,
+            let mut inner = Inner {
+                gremlins: Vec::new(),
+                last_no: 0,
+                memory: Memory::load(&dir),
+                settings: settings.clone(),
+                behave: false,
+                ai_news: Vec::new(),
+                world: World::default(),
+                feed: VecDeque::new(),
+                snack: None,
+                plate_ready: false,
             };
-            app.manage(g.clone());
-
-            let win = WebviewWindowBuilder::new(app, "gremlin", WebviewUrl::App("index.html".into()))
-                .title("Grumble")
-                .inner_size(WIN_W, BODY * (1.0 + UNDER) + TALK_H)
-                .transparent(true)
-                .decorations(false)
-                .shadow(false)
-                .always_on_top(true)
-                .visible_on_all_workspaces(true)
-                .skip_taskbar(true)
-                .resizable(false)
-                .focused(false)
-                .focusable(false)
-                .visible(false)
-                .build()?;
-            #[cfg(target_os = "linux")]
-            {
-                use gtk::prelude::*;
-                // Panels may sit anywhere and stay on top. Normal windows get pushed around.
-                if let Ok(w) = win.gtk_window() {
-                    w.set_type_hint(gtk::gdk::WindowTypeHint::Dock);
-                }
+            inner.move_in(&settings.pack, pack, settings.pack.clone());
+            if inner.seat_second(&dir.join("packs")).is_err() {
+                inner.settings.second.clear();
             }
+            let g = Grumble { inner: Arc::new(Mutex::new(inner)), dir, wayland };
+            app.manage(g.clone());
 
             let handle = app.handle().clone();
             // On Linux the tray needs an extra system library. Without it he still has
@@ -699,7 +1116,7 @@ pub fn run() {
             if !matches!(tray, Ok(Ok(_))) {
                 eprintln!("No tray icon here. Right click Grumble for his menu.");
             }
-            std::thread::spawn(move || live(handle, g, win));
+            std::thread::spawn(move || live(&handle, &g));
             Ok(())
         })
         .run(tauri::generate_context!())

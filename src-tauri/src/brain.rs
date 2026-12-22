@@ -1,7 +1,7 @@
 //! Grumble's brain: where he is, how he feels, and what he does next.
 //! No windows or drawing in here, so all of it can be tested on its own.
 
-use crate::pack::Pack;
+use crate::{food::Life, pack::Pack};
 use std::cell::RefCell;
 
 /// Random numbers without needing `&mut`.
@@ -53,6 +53,9 @@ pub struct World {
     pub mouse_down: bool,
     pub can_climb: bool,
     pub can_steal: bool,
+    pub can_drag: bool,
+    /// Windows that must stay where they are, like maximized ones.
+    pub fixed: Vec<u64>,
     /// Width and height of his picture on screen.
     pub size: f64,
     /// Screen pixels per "normal" pixel.
@@ -63,21 +66,23 @@ pub struct World {
     pub game: Option<f64>,
     /// An AI is busy right now.
     pub ai_busy: bool,
+    /// A snack that lies on something. He can go and get it.
+    pub snack: Option<(Floor, &'static str)>,
     pub in_call: bool,
     /// The user is showing their screen to others.
     pub sharing: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
-struct Floor {
-    l: f64,
-    r: f64,
-    y: f64,
-    win: Option<u64>,
+pub struct Floor {
+    pub l: f64,
+    pub r: f64,
+    pub y: f64,
+    pub win: Option<u64>,
 }
 
 impl World {
-    fn floors(&self) -> Vec<Floor> {
+    pub fn floors(&self) -> Vec<Floor> {
         let mut out: Vec<Floor> =
             self.areas.iter().map(|a| Floor { l: a.l, r: a.r, y: a.b, win: None }).collect();
         if !self.can_climb {
@@ -111,7 +116,7 @@ impl World {
         out
     }
 
-    fn win(&self, id: u64) -> Option<Rect> {
+    pub fn win(&self, id: u64) -> Option<Rect> {
         self.wins.iter().find(|w| w.id == id).map(|w| w.rect)
     }
 
@@ -139,7 +144,6 @@ impl World {
 /// Things that happen on the computer that he can have an opinion on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
-    Hello,
     Typing,
     Browser,
     Code,
@@ -177,7 +181,6 @@ impl Event {
     /// The name of the lines he picks from.
     pub fn topic(self) -> &'static str {
         match self {
-            Event::Hello => "hello",
             Event::Typing => "typing",
             Event::Browser => "browser",
             Event::Code => "code",
@@ -244,6 +247,22 @@ enum Doing {
     Leap(f64),
     /// He has the mouse! For this many more seconds.
     Carry(f64),
+    /// Running to a snack.
+    Seek,
+    Eat(f64),
+    /// Playing tag with the other gremlin.
+    Run(f64),
+    /// Moving somebody's window for this many more seconds.
+    Drag(u64, Grip, f64),
+}
+
+/// How he holds the window he is dragging.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Grip {
+    Push,
+    Pull,
+    /// He stands on it and makes it go.
+    Ride,
 }
 
 /// How long he waits for an answer.
@@ -300,9 +319,23 @@ pub struct Brain {
 
     /// Set when he wants the real mouse moved here.
     pub push_cursor: Option<(f64, f64)>,
+
+    /// Set when he wants this window moved: which one, and its new left and top.
+    pub push_win: Option<(u64, f64, f64)>,
+    drag_wait: f64,
+    /// Where the dragged window started, and where its left side should be now.
+    drag_from: f64,
+    drag_to: f64,
+
+    pub life: Life,
+    /// Jumps he made to reach the snack. After a few he gives up.
+    tries: u32,
+    petted: f64,
+    /// He has nothing to say about this one.
+    pub mute: bool,
 }
 
-const GRAVITY: f64 = 1900.0;
+pub const GRAVITY: f64 = 1900.0;
 const WALK: f64 = 62.0;
 const CLIMB: f64 = 70.0;
 const RUN: f64 = 260.0;
@@ -346,6 +379,14 @@ impl Brain {
             last_line: String::new(),
             time_text: String::new(),
             push_cursor: None,
+            push_win: None,
+            drag_wait: 40.0,
+            drag_from: 0.0,
+            drag_to: 0.0,
+            life: Life::default(),
+            tries: 0,
+            petted: -100.0,
+            mute: false,
         }
     }
 
@@ -394,10 +435,23 @@ impl Brain {
         }
     }
 
-    /// For testing: he wants the mouse right away.
+    /// The window he is moving.
+    pub fn dragged(&self) -> Option<u64> {
+        if let Doing::Drag(id, ..) = self.doing { Some(id) } else { None }
+    }
+    pub fn is_dragging(&self) -> bool {
+        self.dragged().is_some()
+    }
+
+    /// For testing: he wants the mouse or a window right away.
     #[cfg(debug_assertions)]
-    pub fn itch(&mut self) {
-        self.steal_wait = 0.0;
+    pub fn itch(&mut self, mouse: bool, window: bool) {
+        if mouse {
+            self.steal_wait = 0.0;
+        }
+        if window {
+            self.drag_wait = 0.0;
+        }
     }
 
     /// Say exactly this.
@@ -484,6 +538,8 @@ impl Brain {
         let thrown = speed > 500.0 * w.scale;
         if thrown {
             self.anger = (self.anger + 0.25).min(1.0);
+            self.life.throws += 1;
+            self.life.like(-0.4);
             self.say(pack, "thrown", true);
         }
         let swing = self.swing_v.to_degrees();
@@ -552,27 +608,38 @@ impl Brain {
             Event::Late => self.tired = self.tired.max(0.8),
             _ => {}
         }
-        let urgent = matches!(e, Event::Hello | Event::Back | Event::LowBattery | Event::AiDone | Event::AiAsks | Event::CallStart | Event::ShareStart);
+        let urgent = matches!(e, Event::Back | Event::LowBattery | Event::AiDone | Event::AiAsks | Event::CallStart | Event::ShareStart);
         let topic = if matches!(e, Event::Game(_)) && pack.lines(e.topic()).is_empty() { "game" } else { e.topic() };
         self.say(pack, topic, urgent);
     }
 
     /// Say a line about `topic`. Unless it is urgent, he will not talk too often.
     pub fn say(&mut self, pack: &Pack, topic: &str, urgent: bool) {
-        if self.asking() || (!urgent && self.quiet > 0.0) {
+        if self.mute || self.asking() || (!urgent && self.quiet > 0.0) {
             return;
         }
         let lines = pack.lines(topic);
         if lines.is_empty() {
             return;
         }
-        let mut line = &lines[self.rng.usize(..lines.len())];
+        // Skip lines about things that did not happen (enough) yet.
+        let life = self.life.clone();
+        let counts = [("{meals}", i64::from(life.meals)), ("{pets}", i64::from(life.pets)), ("{throws}", i64::from(life.throws)), ("{days}", life.days())];
+        let lines: Vec<&String> = lines.iter().filter(|l| counts.iter().all(|(k, n)| *n > 1 || !l.contains(k))).collect();
+        if lines.is_empty() {
+            return;
+        }
+        let mut line = lines[self.rng.usize(..lines.len())];
         if *line == self.last_line {
-            line = &lines[self.rng.usize(..lines.len())];
+            line = lines[self.rng.usize(..lines.len())];
         }
         self.last_line = line.clone();
         let secs = 2.2 + line.chars().count() as f64 * 0.055;
-        self.bubble = Some(Bubble { text: line.replace("{time}", &self.time_text), ask: false, left: secs });
+        let mut text = line.replace("{time}", &self.time_text);
+        for (k, n) in counts {
+            text = text.replace(k, &n.to_string());
+        }
+        self.bubble = Some(Bubble { text, ask: false, left: secs });
         self.quiet = secs + 22.0;
     }
 
@@ -584,6 +651,8 @@ impl Brain {
         self.now += dt;
         self.clock += dt;
         self.push_cursor = None;
+        self.push_win = None;
+        self.drag_wait = (self.drag_wait - dt).max(0.0);
         self.quiet = (self.quiet - dt).max(0.0);
         self.steal_wait = (self.steal_wait - dt).max(0.0);
         if let Some(b) = &mut self.bubble {
@@ -596,6 +665,7 @@ impl Brain {
             return;
         }
         self.feel(dt);
+        self.life.digest(dt);
         self.wobble(dt);
         // His monitor is gone, or a fullscreen game took it. Jump to another one!
         let busy = matches!(self.doing, Doing::Held | Doing::Hop(_));
@@ -606,11 +676,24 @@ impl Brain {
         self.feel_rub(dt, w, pack);
 
         // Stay on the thing he is standing on, or fall off it.
-        if matches!(self.doing, Doing::Pose(..) | Doing::Walk(_) | Doing::Nap(_) | Doing::Land(_) | Doing::Chase(_) | Doing::Roll | Doing::GetUp) {
+        if matches!(self.doing, Doing::Pose(..) | Doing::Walk(_) | Doing::Nap(_) | Doing::Land(_) | Doing::Chase(_) | Doing::Roll | Doing::GetUp | Doing::Seek | Doing::Eat(_) | Doing::Run(_) | Doing::Drag(..)) {
             self.follow_ground(w, pack);
         }
 
+        self.smell(w);
         match self.doing {
+            Doing::Seek => self.seek(dt, w, pack),
+            Doing::Drag(id, grip, left) => self.drag(id, grip, left - dt, dt, w, pack),
+            Doing::Eat(left) if left > dt => self.doing = Doing::Eat(left - dt),
+            Doing::Eat(_) => self.set(Doing::Pose("idle", 1.0)),
+            Doing::Run(left) => {
+                if left <= dt {
+                    self.set(Doing::Pose("happy", 1.5));
+                } else {
+                    self.doing = Doing::Run(left - dt);
+                    self.step(RUN * 0.75 * w.scale * dt, w, pack);
+                }
+            }
             Doing::Pose(name, left) => {
                 let game_over = name == "watch" && w.game.is_none() && left > 14.0;
                 if left <= dt || game_over {
@@ -694,7 +777,10 @@ impl Brain {
             Doing::Fall | Doing::Leap(_) => "fall",
             Doing::Land(_) => "land",
             Doing::Held => "held",
-            Doing::Chase(_) | Doing::Carry(_) => "steal",
+            Doing::Chase(_) | Doing::Carry(_) | Doing::Seek | Doing::Run(_) => "steal",
+            Doing::Eat(_) => "eat",
+            Doing::Drag(_, Grip::Pull, _) => "walk",
+            Doing::Drag(..) => "steal",
         };
         if name != self.move_name {
             self.move_name = name;
@@ -741,6 +827,10 @@ impl Brain {
             self.joy = 1.0;
             self.anger = 0.0;
             self.bored = 0.0;
+            self.life.pets += 1;
+            // Petting him again and again counts less and less.
+            self.life.like(if self.now - self.petted > 60.0 { 1.0 } else { 0.1 });
+            self.petted = self.now;
             self.set(Doing::Pose("happy", 2.6));
             self.say(pack, "pet", true);
         }
@@ -761,8 +851,13 @@ impl Brain {
         let mood = self.mood();
         let roll = self.rng.f64();
         if self.wants_mouse(w) {
-            self.steal_wait = 240.0 + 360.0 * self.rng.f64();
+            // He teases his friends less often.
+            self.steal_wait = (240.0 + 360.0 * self.rng.f64()) * (1.0 + 0.3 * self.life.hearts() as f64);
             return self.set(Doing::Chase(4.0));
+        }
+        if self.life.hungry() && roll < 0.25 {
+            self.set(Doing::Pose("bored", 4.0));
+            return self.say(pack, "hungry", false);
         }
         if self.tired > 0.45 && roll < self.tired * 0.4 {
             self.set(Doing::Nap(35.0 + 60.0 * self.rng.f64()));
@@ -798,6 +893,9 @@ impl Brain {
             let topic = match mood {
                 // Sometimes he just tells you the time.
                 Mood::Fine if self.rng.f64() < 0.15 => "time",
+                // Things he remembers about you.
+                Mood::Fine if self.rng.f64() < 0.15 => "memory",
+                Mood::Fine | Mood::Happy if self.life.hearts() >= 3 && self.rng.f64() < 0.3 => "friend",
                 Mood::Fine => "idle",
                 Mood::Bored => "bored",
                 Mood::Sleepy => "sleepy",
@@ -822,7 +920,13 @@ impl Brain {
             }
             return;
         }
-        let jumpy = if mood == Mood::Bored || mood == Mood::Happy { 0.22 } else { 0.1 };
+        // Take the window he stands on for a ride.
+        if let Some(id) = self.ground.filter(|_| self.rng.f64() < 0.6) {
+            if self.start_drag(id, Grip::Ride, self.rng.f64() < 0.5, w, pack) {
+                return;
+            }
+        }
+        let jumpy = if mood == Mood::Bored || mood == Mood::Happy { 0.4 } else { 0.25 };
         if self.rng.f64() < jumpy && self.jump_to_window(w) {
             self.bored *= 0.5;
             return;
@@ -905,7 +1009,17 @@ impl Brain {
                 let crossed = (edge - hand0) * dir >= 0.0 && (hand1 - edge) * dir > 0.0;
                 let tall = win.rect.t < self.y - w.size && win.rect.b > self.y - w.size * 1.2;
                 let room = w.floors().iter().any(|f| f.win == Some(win.id));
-                if crossed && tall && room && !w.covered(win.id, edge + dir, self.y - w.size * 0.6) && self.rng.f64() < 0.4 {
+                let clear = !w.covered(win.id, edge + dir, self.y - w.size * 0.6);
+                let low = win.rect.t < self.y - w.size * 0.6 && win.rect.b > self.y - w.size * 0.6;
+                if crossed && low && clear && matches!(self.doing, Doing::Walk(_)) && self.rng.f64() < 0.75 {
+                    let grip = if self.rng.f64() < 0.5 { Grip::Push } else { Grip::Pull };
+                    // To pull it, he turns around first.
+                    let (id, right) = (win.id, self.right == (grip == Grip::Push));
+                    if self.start_drag(id, grip, right, w, pack) {
+                        return;
+                    }
+                }
+                if crossed && tall && room && clear && self.rng.f64() < 0.65 {
                     self.set(Doing::Climb(Edge::Window(win.id), 0.0));
                     self.ground = None;
                     self.say(pack, "climb", false);
@@ -981,6 +1095,200 @@ impl Brain {
                 }
             }
         }
+    }
+
+    // ---- moving windows ----
+
+    fn may_drag(&self, id: u64, w: &World) -> bool {
+        w.can_drag && w.can_climb && !w.mouse_down && !w.fixed.contains(&id)
+    }
+
+    fn start_drag(&mut self, id: u64, grip: Grip, right: bool, w: &World, pack: &Pack) -> bool {
+        let (Some(r), Some(a)) = (w.win(id), w.nearest_area(self.x, self.y - 1.0)) else { return false };
+        // No room on that side? Then it is not worth it.
+        let room = if right { a.r - r.r } else { r.l - a.l };
+        if self.drag_wait > 0.0 || !self.may_drag(id, w) || room < 90.0 * w.scale {
+            return false;
+        }
+        self.right = right;
+        (self.drag_from, self.drag_to) = (r.l, r.l);
+        self.set(Doing::Drag(id, grip, 2.0 + 2.0 * self.rng.f64()));
+        self.say(pack, "drag", true);
+        true
+    }
+
+    fn let_go(&mut self, pose: &'static str) {
+        self.drag_wait = 70.0 + 110.0 * self.rng.f64();
+        self.bored *= 0.4;
+        self.set(Doing::Pose(pose, 2.0));
+    }
+
+    /// Heave-ho! The window goes along the screen, but never off it.
+    fn drag(&mut self, id: u64, grip: Grip, left: f64, dt: f64, w: &World, pack: &Pack) {
+        let (Some(r), Some(a)) = (w.win(id), w.nearest_area(self.x, self.y - 1.0)) else { return self.let_go("idle") };
+        // Somebody else moved it, or wants to use it.
+        if !self.may_drag(id, w) || (r.l - self.drag_to).abs() > 160.0 * w.scale {
+            return self.let_go("idle");
+        }
+        let dir = if self.right { 1.0 } else { -1.0 };
+        let asked = (self.drag_to - self.drag_from).abs();
+        if asked > 70.0 * w.scale && (r.l - self.drag_from).abs() < 5.0 {
+            // Some windows are not allowed to be moved by other programs.
+            self.say(pack, "stuck", true);
+            return self.let_go("angry");
+        }
+        // He does it in jerks, because it is heavy.
+        let heave = 0.35 + 1.3 * (self.now * 8.0).sin().abs();
+        let to = self.drag_to + dir * WALK * 2.2 * heave * w.scale * dt;
+        let end = if self.right { to + r.r - r.l > a.r } else { to < a.l };
+        if left <= 0.0 || end {
+            self.joy = (self.joy + 0.3).min(1.0);
+            return self.let_go("happy");
+        }
+        if grip != Grip::Ride {
+            let reach = pack.wall_offset() * w.size;
+            // On the left side of it when he pushes right or pulls left.
+            let x = if (grip == Grip::Push) == self.right { r.l - reach } else { r.r + reach };
+            let floor = |f: &Floor| f.win == self.ground && (f.y - self.y).abs() < 6.0 && x >= f.l && x <= f.r;
+            if !w.floors().iter().any(floor) {
+                return self.let_go("happy");
+            }
+            self.x = x;
+        }
+        self.drag_to = to;
+        self.push_win = Some((id, to, r.t));
+        self.doing = Doing::Drag(id, grip, left);
+    }
+
+    // ---- snacks ----
+
+    /// Is there a snack? Then drop everything.
+    fn smell(&mut self, w: &World) {
+        let free = matches!(self.doing, Doing::Pose(..) | Doing::Walk(_) | Doing::Nap(_) | Doing::Run(_)) && !self.asking();
+        match w.snack {
+            None => {
+                self.tries = 0;
+                if self.doing == Doing::Seek {
+                    self.set(Doing::Pose("idle", 1.0));
+                }
+            }
+            Some(_) if free && self.tries < 6 && !self.life.stuffed() => self.set(Doing::Seek),
+            Some(_) => {}
+        }
+    }
+
+    fn seek(&mut self, dt: f64, w: &World, pack: &Pack) {
+        let Some((spot, _)) = w.snack else { return };
+        let dx = spot.l - self.x;
+        self.right = dx > 0.0;
+        if spot.win == self.ground && (spot.y - self.y).abs() < 8.0 {
+            let before = self.x;
+            // Straight at it. He does not climb things on the way.
+            let to = self.x + dx.signum() * (RUN * w.scale * dt).min(dx.abs());
+            if w.floors().iter().any(|f| f.win == self.ground && (f.y - self.y).abs() < 6.0 && to >= f.l && to <= f.r) {
+                self.x = to;
+            }
+            if self.x != before || dx.abs() < w.size * 0.2 {
+                return;
+            }
+        }
+        self.tries += 1;
+        if self.tries >= 6 {
+            self.set(Doing::Pose("angry", 2.0));
+            return self.say(pack, "too_far", true);
+        }
+        self.jump_to(spot.l, spot.y, w);
+    }
+
+    pub fn wants_snack(&self) -> bool {
+        self.doing == Doing::Seek
+    }
+    pub fn is_eating(&self) -> bool {
+        matches!(self.doing, Doing::Eat(_))
+    }
+    pub fn eat(&mut self, secs: f64) {
+        self.set(Doing::Eat(secs));
+    }
+
+    /// The last bite is gone.
+    pub fn ate(&mut self, food: &str, pack: &Pack) {
+        let best = food == pack.favorite;
+        let yuck = food == "broccoli" && !best;
+        self.life.like(if best { 3.0 } else if yuck { 0.3 } else { 1.5 } + if self.life.hungry() { 1.5 } else { 0.0 });
+        self.life.full = (self.life.full + if yuck { 0.15 } else { 0.3 }).min(1.0);
+        self.life.meals += 1;
+        self.bored = 0.0;
+        self.squash_v += 4.0;
+        if yuck {
+            self.anger = (self.anger + 0.3).min(1.0);
+            self.set(Doing::Pose("angry", 2.5));
+        } else {
+            self.joy = (self.joy + if best { 0.8 } else { 0.4 }).min(1.0);
+            self.anger *= 0.3;
+            self.set(Doing::Pose("happy", if best { 4.0 } else { 2.5 }));
+        }
+        self.say(pack, if best { "favorite" } else if yuck { "yuck" } else if self.life.stuffed() { "full" } else { "yum" }, true);
+    }
+
+    /// The other one was faster.
+    pub fn missed_out(&mut self, pack: &Pack) {
+        self.anger = (self.anger + 0.25).min(1.0);
+        self.tries = 6;
+        self.set(Doing::Pose("angry", 3.0));
+        self.say(pack, "lost_snack", true);
+    }
+
+    // ---- the other gremlin ----
+
+    pub fn ground(&self) -> Option<u64> {
+        self.ground
+    }
+    pub fn floor(&self) -> Floor {
+        Floor { l: self.x, r: self.x, y: self.y, win: self.ground }
+    }
+    /// A number from 0 up to (not including) `n`.
+    pub fn dice(&self, n: usize) -> usize {
+        self.rng.usize(..n)
+    }
+    /// Not busy with something better.
+    pub fn is_calm(&self) -> bool {
+        matches!(self.doing, Doing::Pose("idle" | "sit" | "bored" | "happy" | "angry" | "juggle" | "laptop", _) | Doing::Walk(_)) && !self.asking()
+    }
+    pub fn is_thief(&self) -> bool {
+        matches!(self.doing, Doing::Chase(_) | Doing::Leap(_) | Doing::Carry(_))
+    }
+    pub fn pose(&mut self, name: &'static str, secs: f64) {
+        self.set(Doing::Pose(name, secs));
+    }
+    pub fn run(&mut self, secs: f64) {
+        self.set(Doing::Run(secs));
+    }
+    /// Walk or jump to the other one.
+    pub fn visit(&mut self, x: f64, floor: Floor, w: &World) {
+        if floor.win == self.ground && (floor.y - self.y).abs() < 6.0 {
+            self.right = x > self.x;
+            self.set(Doing::Walk(((x - self.x).abs() / (WALK * w.scale)).clamp(0.3, 12.0)));
+        } else if w.can_climb {
+            self.jump_to(x, floor.y, w);
+        }
+    }
+    pub fn shoved(&mut self, dir: f64, w: &World) {
+        self.anger = (self.anger + 0.2).min(1.0);
+        self.start_fall(dir * 420.0 * w.scale, -420.0 * w.scale, true);
+        self.turn = dir * 700.0;
+    }
+
+    /// One big jump that comes down at this spot.
+    fn jump_to(&mut self, x: f64, y: f64, w: &World) {
+        let g = GRAVITY * w.scale;
+        let far = (x - self.x).abs();
+        let above = (60.0 * w.scale + far * 0.12).min(260.0 * w.scale);
+        let rise = (self.y - y).max(0.0) + above;
+        let vy = (2.0 * g * rise).sqrt();
+        let down = (y - (self.y - rise)).max(0.0);
+        let time = vy / g + (2.0 * down / g).sqrt();
+        self.start_fall((x - self.x) / time, -vy, false);
+        self.right = x > self.x;
     }
 
     fn jump_to_window(&mut self, w: &World) -> bool {
@@ -1442,6 +1750,50 @@ mod tests {
             }
         }
         assert!(stolen > 30 && stolen < 90, "{stolen} ticks");
+    }
+
+    #[test]
+    fn drags_a_window_but_never_off_the_screen() {
+        for seed in 0..30 {
+            let (mut w, p) = (world(), pack());
+            w.can_drag = true;
+            w.wins.push(Win { id: 7, rect: Rect::new(700.0, 600.0, 1200.0, 1000.0) });
+            let mut b = Brain::new(seed);
+            let start = w.wins[0].rect;
+            let (mut moved, mut grips) = (0.0f64, 0);
+            b.enter(&w);
+            for _ in 0..60 * 400 {
+                b.drag_wait = b.drag_wait.min(5.0);
+                b.tick(0.016, &w, &p);
+                if let Some((id, x, _)) = b.push_win {
+                    let r = &mut w.wins.iter_mut().find(|v| v.id == id).unwrap().rect;
+                    let wide = r.r - r.l;
+                    assert!(x >= w.areas[0].l - 1.0 && x + wide <= w.areas[0].r + 1.0, "pushed off the screen");
+                    (r.l, r.r) = (x, x + wide);
+                    grips += 1;
+                }
+                moved = moved.max((w.wins[0].rect.l - start.l).abs());
+            }
+            assert!(grips > 0 && moved > 40.0, "seed {seed} never moved a window");
+        }
+    }
+
+    #[test]
+    fn leaves_windows_alone_when_told_to() {
+        let (mut w, p) = (world(), pack());
+        w.wins.push(Win { id: 7, rect: Rect::new(700.0, 600.0, 1200.0, 1000.0) });
+        let mut b = Brain::new(3);
+        b.enter(&w);
+        for step in 0..60 * 600 {
+            // First turned off, then only fixed windows.
+            if step == 60 * 300 {
+                w.can_drag = true;
+                w.fixed = w.wins.iter().map(|v| v.id).collect();
+            }
+            b.drag_wait = 0.0;
+            b.tick(0.016, &w, &p);
+            assert!(b.push_win.is_none());
+        }
     }
 
     #[test]

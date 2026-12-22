@@ -3,6 +3,8 @@ author = "Grumble project"
 size = 256      # every picture is this many pixels wide and tall
 feet = 238      # how far down his feet are
 wall = 190      # where his hands touch a wall when he climbs
+hand = [160, 172]      # where the snack is while he eats
+favorite = "cookie"
 
 [moves.idle]
 frames = 8
@@ -84,3 +86,7 @@ fps = 8
 [moves.juggle]
 frames = 12
 fps = 14
+
+[moves.eat]
+frames = 6
+fps = 7

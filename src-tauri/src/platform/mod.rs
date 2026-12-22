@@ -26,7 +26,7 @@ pub use linux::Desktop;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub use self::windows::{place, size_of_window, Desktop};
+pub use self::windows::{place, size_of_window, soon, Desktop};
 
 #[derive(Clone, Debug, Default)]
 pub struct Front {
@@ -42,6 +42,8 @@ pub struct Seen {
     pub win: Win,
     /// It fills a whole monitor, like a game does.
     pub full: bool,
+    /// It is maximized or fullscreen, so it should not be moved.
+    pub fixed: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -65,6 +67,8 @@ pub trait Eyes {
     fn window(&mut self, id: u64) -> Option<Rect>;
     fn cursor(&mut self) -> Option<((f64, f64), bool)>;
     fn move_cursor(&mut self, x: f64, y: f64);
+    /// Put the top left corner of a window here. Its size stays the same.
+    fn move_window(&mut self, id: u64, x: f64, y: f64);
     fn front(&mut self) -> Front;
     /// Milliseconds since any key or mouse use.
     fn idle_ms(&mut self) -> Option<u64>;

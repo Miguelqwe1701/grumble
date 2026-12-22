@@ -5,7 +5,7 @@ use x11rb::{
     connection::Connection,
     protocol::{
         screensaver::ConnectionExt as _,
-        xproto::{Atom, AtomEnum, ConnectionExt as _, KeyButMask, Window},
+        xproto::{Atom, AtomEnum, ConfigureWindowAux, ConnectionExt as _, KeyButMask, Window},
     },
     rust_connection::RustConnection,
 };
@@ -21,6 +21,8 @@ x11rb::atom_manager! {
         _NET_WM_STATE,
         _NET_WM_STATE_HIDDEN,
         _NET_WM_STATE_FULLSCREEN,
+        _NET_WM_STATE_MAXIMIZED_HORZ,
+        _NET_WM_STATE_MAXIMIZED_VERT,
         _NET_WM_WINDOW_TYPE,
         _NET_WM_WINDOW_TYPE_DOCK,
         _NET_WM_WINDOW_TYPE_DESKTOP,
@@ -79,8 +81,11 @@ impl Eyes for Desktop {
                     && (on.is_none() || on == desk || on == Some(u32::MAX))
             })
             .filter_map(|w| {
-                let full = self.list(w, self.a._NET_WM_STATE).contains(&self.a._NET_WM_STATE_FULLSCREEN);
-                Some(Seen { win: Win { id: w.into(), rect: self.rect(w)? }, full })
+                let state = self.list(w, self.a._NET_WM_STATE);
+                let is = |a| state.contains(&a);
+                let full = is(self.a._NET_WM_STATE_FULLSCREEN);
+                let fixed = full || is(self.a._NET_WM_STATE_MAXIMIZED_HORZ) || is(self.a._NET_WM_STATE_MAXIMIZED_VERT);
+                Some(Seen { win: Win { id: w.into(), rect: self.rect(w)? }, full, fixed })
             })
             .filter(|s| s.win.rect.r - s.win.rect.l > 80.0 && s.win.rect.b - s.win.rect.t > 40.0)
             .collect()
@@ -100,6 +105,18 @@ impl Eyes for Desktop {
 
     fn move_cursor(&mut self, x: f64, y: f64) {
         let _ = self.c.warp_pointer(x11rb::NONE, self.root, 0, 0, 0, 0, x as i16, y as i16);
+        let _ = self.c.flush();
+    }
+
+    fn move_window(&mut self, id: u64, x: f64, y: f64) {
+        let Ok(w) = u32::try_from(id) else { return };
+        // GTK draws its soft shadow inside the window.
+        let (l, t) = match self.list(w, self.a._GTK_FRAME_EXTENTS)[..] {
+            [l, _, t, _] => (f64::from(l), f64::from(t)),
+            _ => (0.0, 0.0),
+        };
+        let to = ConfigureWindowAux::new().x((x - l).round() as i32).y((y - t).round() as i32);
+        let _ = self.c.configure_window(w, &to);
         let _ = self.c.flush();
     }
 

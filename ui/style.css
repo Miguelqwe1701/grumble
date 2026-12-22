@@ -19,3 +19,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
 }
 #ask #no { background: #fff; }
 #ask button:hover { filter: brightness(0.93); }
+
+/* It stands 80 down from the top. Linux makes small windows bigger, so the bottom is no use. */
+#snack { position: fixed; left: 80px; }
+#snack[hidden] { display: none; }

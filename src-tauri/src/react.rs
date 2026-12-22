@@ -1,6 +1,7 @@
 //! Turns what is happening on the computer into events he can grumble about.
 
 use crate::brain::Event;
+use crate::call::is_discord;
 use crate::platform::{Battery, Clock, Front};
 use std::collections::HashMap;
 
@@ -89,7 +90,7 @@ fn kind(app: &str) -> Option<Event> {
         || ["code", "cursor", "zed", "cmd", "kitty", "alacritty"].contains(&app)
     {
         Some(Event::Code)
-    } else if any(&["discord", "slack", "telegram", "whatsapp", "signal", "teams", "vesktop"]) {
+    } else if is_discord(app) || any(&["slack", "telegram", "whatsapp", "signal", "teams"]) {
         Some(Event::Chat)
     } else if any(&["vlc", "netflix", "video.ui", "totem"]) || ["mpv", "obs", "obs64"].contains(&app) {
         Some(Event::Video)

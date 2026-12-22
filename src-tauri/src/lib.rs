@@ -1,4 +1,5 @@
 mod brain;
+mod call;
 mod pack;
 mod platform;
 mod react;
@@ -6,7 +7,8 @@ mod settings;
 
 use brain::{Brain, Event, Rect, World};
 use pack::Pack;
-use platform::{Desktop, Eyes, Front, Seen};
+use call::CallWatch;
+use platform::{Desktop, Ears, Eyes, Front, Seen};
 use react::Senses;
 use settings::Settings;
 use std::{
@@ -87,6 +89,21 @@ fn ready(g: tauri::State<Grumble>) -> Look {
     look(&i)
 }
 
+/// The Yes or No button was clicked.
+#[tauri::command]
+fn answer(app: AppHandle, g: tauri::State<Grumble>, yes: bool) {
+    {
+        let i = &mut *g.lock();
+        if !i.brain.asking() {
+            return;
+        }
+        i.settings.discord = Some(yes);
+        i.settings.save(&g.dir);
+        i.brain.answered(&i.pack, if yes { "yes" } else { "no" });
+    }
+    refresh_tray(&app);
+}
+
 #[tauri::command]
 fn grab(g: tauri::State<Grumble>) {
     let i = &mut *g.lock();
@@ -138,6 +155,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     }
     menu.append(&check("react", "React to what I do", s.react)?)?;
     menu.append(&check("ai", "Watch my AI", s.watch_ai)?)?;
+    menu.append(&check("discord", "Notice Discord calls", s.discord == Some(true))?)?;
     menu.append(&check("bouncy", "Extra bouncy", s.bouncy)?)?;
     menu.append(&check("fullscreen", "Stay out of fullscreen games", s.hide_in_fullscreen)?)?;
     menu.append(&check("autostart", "Start with the PC", app.autolaunch().is_enabled().unwrap_or(false))?)?;
@@ -175,6 +193,12 @@ fn on_menu(app: &AppHandle, id: &str) {
                 "steal" => i.settings.steal_mouse = !i.settings.steal_mouse,
                 "react" => i.settings.react = !i.settings.react,
                 "ai" => i.settings.watch_ai = !i.settings.watch_ai,
+                "discord" => {
+                    i.settings.discord = Some(i.settings.discord != Some(true));
+                    if i.brain.asking() {
+                        i.brain.bubble = None;
+                    }
+                }
                 "bouncy" => i.settings.bouncy = !i.settings.bouncy,
                 "fullscreen" => i.settings.hide_in_fullscreen = !i.settings.hide_in_fullscreen,
                 _ => {
@@ -197,7 +221,11 @@ fn on_menu(app: &AppHandle, id: &str) {
             i.settings.save(&g.dir);
         }
     }
-    // Rebuild the menu so the check marks match.
+    refresh_tray(app);
+}
+
+/// Rebuild the menu so the check marks match.
+fn refresh_tray(app: &AppHandle) {
     if let (Some(tray), Ok(menu)) = (app.tray_by_id("tray"), build_menu(app)) {
         let _ = tray.set_menu(Some(menu));
     }
@@ -297,7 +325,7 @@ fn live(app: AppHandle, g: Grumble, win: WebviewWindow) {
     let mut old_pos = (i32::MIN, i32::MIN);
     let mut old_size = (0, 0);
     let mut old_frame = (String::new(), 0, false, 0);
-    let mut old_say: Option<(String, i32)> = None;
+    let mut old_say: Option<(String, i32, bool)> = None;
     let mut old_cursor = (0.0, 0.0);
     let mut loose = 0.0;
     let mut t_ai = 0.0f64;
@@ -309,6 +337,9 @@ fn live(app: AppHandle, g: Grumble, win: WebviewWindow) {
     let mut old_shape = (0, 100, 100);
     let mut on_window = None;
     let mover = Mover::new(&win);
+    let mut ears: Option<Ears> = None;
+    let mut calls = CallWatch::default();
+    let mut asked = false;
 
     // Wait for the page, so his first words are not lost.
     let born = Instant::now();
@@ -453,6 +484,23 @@ fn live(app: AppHandle, g: Grumble, win: WebviewWindow) {
             }
         }
 
+        // Discord calls, only after a yes.
+        if i.settings.discord == Some(true) {
+            let now = ears.get_or_insert_with(Ears::open).now();
+            if let Some(e) = calls.look(dt, now) {
+                i.brain.event(e, &i.pack);
+            }
+        } else if ears.take().is_some() {
+            calls = CallWatch::default();
+        }
+        (i.world.in_call, i.world.sharing) = (calls.in_call(), calls.sharing());
+        // Ask once, when Discord is open. On Wayland the buttons would not get clicks, so
+        // there it can only be turned on in the menu.
+        if slow && !asked && !g.wayland && i.settings.react && i.settings.discord.is_none() && call::is_discord(&front.app) {
+            let text = i.pack.lines("ask_discord").first().cloned().unwrap_or_default();
+            asked = i.brain.ask(&text, &i.world, TALK_H * i.world.scale);
+        }
+
         // If the mouse button came up without us hearing about it, let him go.
         loose = if i.brain.is_held() && !i.world.mouse_down { loose + dt } else { 0.0 };
         if loose > 0.12 {
@@ -488,8 +536,13 @@ fn live(app: AppHandle, g: Grumble, win: WebviewWindow) {
             let a = i.world.nearest_area(i.brain.x, i.brain.y - 1.0).unwrap_or(i.world.areas[0]);
             let half = 118.0 * s;
             let x = i.brain.x.clamp(a.l + half, (a.r - half).max(a.l + half));
-            (b.text.clone(), ((x - i.brain.x) / s).round() as i32)
+            (b.text.clone(), ((x - i.brain.x) / s).round() as i32, b.ask)
         });
+        // While he asks something, his bubble can be clicked too.
+        let on_him = on_him
+            || i.world.cursor.zip(say.as_ref().filter(|b| b.2)).is_some_and(|(c, b)| {
+                (c.0 - i.brain.x - f64::from(b.1) * s).abs() < 116.0 * s && c.1 < top + 4.0 * s && c.1 > top - TALK_H * s
+            });
         let frame = (name, n, i.brain.right, i.pack_no);
         let (angle, wide, tall) = i.brain.shape();
         let shape = (angle.round() as i32, (wide * 100.0).round() as i32, (tall * 100.0).round() as i32);
@@ -580,7 +633,7 @@ pub fn run() {
             }
             .expect("simple response")
         })
-        .invoke_handler(tauri::generate_handler![ready, grab, drop_him, open_menu])
+        .invoke_handler(tauri::generate_handler![ready, answer, grab, drop_him, open_menu])
         .on_menu_event(|app, e| on_menu(app, e.id().as_ref()))
         .setup(move |app| {
             // `grumble --ai done` only passes on news. It never starts him.

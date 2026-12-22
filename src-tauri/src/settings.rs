@@ -10,12 +10,15 @@ pub struct Settings {
     pub react: bool,
     pub watch_ai: bool,
     pub bouncy: bool,
+    /// Notice Discord calls. Nothing until the user has answered his question.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub discord: Option<bool>,
     pub hide_in_fullscreen: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { pack: "migood".into(), size: "normal".into(), steal_mouse: true, react: true, watch_ai: true, bouncy: false, hide_in_fullscreen: true }
+        Self { pack: "migood".into(), size: "normal".into(), steal_mouse: true, react: true, watch_ai: true, bouncy: false, discord: None, hide_in_fullscreen: true }
     }
 }
 

@@ -50,7 +50,7 @@ Only `idle` and `walk` are needed. If one is missing, he uses the closest one yo
 
 ## Things he can say
 
-`hello` `idle` `bored` `sleepy` `angry` `happy` `nap` `wake` `held` `thrown` `land` `shaken` `climb` `steal` `pet` `typing` `browser` `code` `game` `music` `video` `chat` `art` `back` `late` `morning` `battery` `windows` `bounce` `hop` `watching` `playing` `time` `hour` `ai` `ai_start` `ai_busy` `ai_done` `ai_asks` `christmas` `newyear` `halloween`
+`hello` `idle` `bored` `sleepy` `angry` `happy` `nap` `wake` `held` `thrown` `land` `shaken` `climb` `steal` `pet` `typing` `browser` `code` `game` `music` `video` `chat` `art` `back` `late` `morning` `battery` `windows` `bounce` `hop` `watching` `playing` `time` `hour` `ai` `ai_start` `ai_busy` `ai_done` `ai_asks` `christmas` `newyear` `halloween` `call_start` `call_end` `share_start` `share_end` `sharing` `chatty` `silent` `loud` `ask_discord` `yes` `no`
 
 You can write `{time}` in a line, and he says the real time there. Popular games can have their own lines too: `roblox` `minecraft` `fortnite` `valorant` `geometrydash` `terraria`
 

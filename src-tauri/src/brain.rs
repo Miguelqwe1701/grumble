@@ -63,6 +63,9 @@ pub struct World {
     pub game: Option<f64>,
     /// An AI is busy right now.
     pub ai_busy: bool,
+    pub in_call: bool,
+    /// The user is showing their screen to others.
+    pub sharing: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -160,6 +163,14 @@ pub enum Event {
     Holiday(&'static str),
     LowBattery,
     ManyWindows,
+    /// Discord calls. Only if the user allowed it.
+    CallStart,
+    CallEnd,
+    ShareStart,
+    ShareEnd,
+    Chatty,
+    Silent,
+    Loud,
 }
 
 impl Event {
@@ -186,6 +197,13 @@ impl Event {
             Event::Hour => "hour",
             Event::LowBattery => "battery",
             Event::ManyWindows => "windows",
+            Event::CallStart => "call_start",
+            Event::CallEnd => "call_end",
+            Event::ShareStart => "share_start",
+            Event::ShareEnd => "share_end",
+            Event::Chatty => "chatty",
+            Event::Silent => "silent",
+            Event::Loud => "loud",
         }
     }
 }
@@ -228,9 +246,14 @@ enum Doing {
     Carry(f64),
 }
 
+/// How long he waits for an answer.
+const ASK_SECS: f64 = 45.0;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Bubble {
     pub text: String,
+    /// It is a question with a Yes and a No button.
+    pub ask: bool,
     left: f64,
 }
 
@@ -379,8 +402,32 @@ impl Brain {
 
     /// Say exactly this.
     pub fn shout(&mut self, text: String) {
-        self.bubble = Some(Bubble { text, left: 8.0 });
+        self.bubble = Some(Bubble { text, ask: false, left: 8.0 });
         self.quiet = 20.0;
+    }
+
+    /// Ask a yes or no question, and wait next to it. Returns false when it is a bad
+    /// moment, like in the air or with no room for the bubble.
+    pub fn ask(&mut self, text: &str, w: &World, room: f64) -> bool {
+        let area = w.nearest_area(self.x, self.y - 1.0);
+        let fits = area.is_some_and(|a| self.y - w.size - room > a.t);
+        if !matches!(self.doing, Doing::Pose(..) | Doing::Walk(_)) || !fits {
+            return false;
+        }
+        self.set(Doing::Pose("idle", ASK_SECS));
+        self.bubble = Some(Bubble { text: text.into(), ask: true, left: ASK_SECS });
+        true
+    }
+
+    pub fn asking(&self) -> bool {
+        self.bubble.as_ref().is_some_and(|b| b.ask)
+    }
+
+    /// The question was answered.
+    pub fn answered(&mut self, pack: &Pack, topic: &str) {
+        self.bubble = None;
+        self.set(Doing::Pose(if topic == "yes" { "happy" } else { "idle" }, 3.0));
+        self.say(pack, topic, true);
     }
 
     /// How long the app can wait before the next step. Resting is cheap.
@@ -445,6 +492,10 @@ impl Brain {
     }
 
     pub fn event(&mut self, e: Event, pack: &Pack) {
+        // He is waiting for an answer.
+        if self.asking() {
+            return;
+        }
         let resting = matches!(self.doing, Doing::Pose(..) | Doing::Walk(_) | Doing::Nap(_));
         let pose = |b: &mut Self, name: &'static str, secs: f64| {
             if resting {
@@ -477,6 +528,20 @@ impl Brain {
                 pose(self, "happy", 5.0);
             }
             Event::Holiday(_) => pose(self, "dance", 6.0),
+            Event::CallStart => pose(self, "sit", 6.0),
+            Event::ShareStart => {
+                self.joy = (self.joy + 0.4).min(1.0);
+                self.bored = 0.0;
+                self.squash_v += 4.0;
+                pose(self, "happy", 5.0);
+            }
+            Event::Chatty => pose(self, "watch", 8.0),
+            Event::Silent => self.bored = (self.bored + 0.3).min(1.0),
+            Event::Loud => {
+                self.anger = (self.anger + 0.15).min(1.0);
+                self.squash_v += 6.0;
+                pose(self, "cover", 4.0);
+            }
             Event::Away => {
                 if resting {
                     self.set(Doing::Nap(f64::MAX));
@@ -487,14 +552,14 @@ impl Brain {
             Event::Late => self.tired = self.tired.max(0.8),
             _ => {}
         }
-        let urgent = matches!(e, Event::Hello | Event::Back | Event::LowBattery | Event::AiDone | Event::AiAsks);
+        let urgent = matches!(e, Event::Hello | Event::Back | Event::LowBattery | Event::AiDone | Event::AiAsks | Event::CallStart | Event::ShareStart);
         let topic = if matches!(e, Event::Game(_)) && pack.lines(e.topic()).is_empty() { "game" } else { e.topic() };
         self.say(pack, topic, urgent);
     }
 
     /// Say a line about `topic`. Unless it is urgent, he will not talk too often.
     pub fn say(&mut self, pack: &Pack, topic: &str, urgent: bool) {
-        if !urgent && self.quiet > 0.0 {
+        if self.asking() || (!urgent && self.quiet > 0.0) {
             return;
         }
         let lines = pack.lines(topic);
@@ -507,7 +572,7 @@ impl Brain {
         }
         self.last_line = line.clone();
         let secs = 2.2 + line.chars().count() as f64 * 0.055;
-        self.bubble = Some(Bubble { text: line.replace("{time}", &self.time_text), left: secs });
+        self.bubble = Some(Bubble { text: line.replace("{time}", &self.time_text), ask: false, left: secs });
         self.quiet = secs + 22.0;
     }
 
@@ -712,6 +777,15 @@ impl Brain {
             }
             return;
         }
+        // Others can see him, so he shows off.
+        if w.sharing && roll < 0.5 {
+            let act = ["dance", "juggle", "happy"][self.rng.usize(..3)];
+            self.set(Doing::Pose(act, 4.0 + 5.0 * self.rng.f64()));
+            if self.rng.f64() < 0.35 {
+                self.say(pack, "sharing", false);
+            }
+            return;
+        }
         if w.ai_busy && self.bored < 0.8 && roll < 0.55 {
             self.set(Doing::Pose("laptop", 8.0 + 10.0 * self.rng.f64()));
             if self.rng.f64() < 0.3 {
@@ -719,7 +793,8 @@ impl Brain {
             }
             return;
         }
-        if self.rng.f64() < 0.3 {
+        // Talk less while the user is in a call.
+        if self.rng.f64() < if w.in_call { 0.12 } else { 0.3 } {
             let topic = match mood {
                 // Sometimes he just tells you the time.
                 Mood::Fine if self.rng.f64() < 0.15 => "time",
@@ -768,6 +843,7 @@ impl Brain {
         let Some(c) = w.cursor else { return false };
         w.can_steal
             && !w.mouse_down
+            && !w.sharing
             && self.steal_wait <= 0.0
             && self.mood() != Mood::Sleepy
             && (c.0 - self.x).abs() < 700.0 * w.scale
@@ -1416,5 +1492,28 @@ mod tests {
             b.tick(1.0 / 60.0, &w, &p);
         }
         assert_eq!(b.mood(), Mood::Happy);
+    }
+
+    #[test]
+    fn asks_and_waits_for_an_answer() {
+        let (mut b, p, w) = (Brain::new(3), pack(), world());
+        b.enter(&w);
+        run(&mut b, &w, &p, 8.0);
+        b.set(Doing::Pose("idle", 5.0));
+        // No room for the bubble, so not now.
+        assert!(!b.ask("Can I?", &w, 5000.0));
+        assert!(b.ask("Can I?", &w, 92.0));
+        // Nothing talks over the question.
+        b.event(Event::AiDone, &p);
+        run(&mut b, &w, &p, 20.0);
+        assert!(b.asking() && b.bubble.as_ref().unwrap().text == "Can I?");
+        b.answered(&p, "yes");
+        assert!(!b.asking() && b.bubble.is_some());
+        // No answer means he drops it.
+        run(&mut b, &w, &p, 8.0);
+        b.set(Doing::Pose("idle", 5.0));
+        assert!(b.ask("Can I?", &w, 92.0));
+        run(&mut b, &w, &p, 50.0);
+        assert!(!b.asking());
     }
 }

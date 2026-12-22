@@ -50,10 +50,15 @@ listen("look", (e) => look(e.payload));
 listen("say", ({ payload }) => {
   say.hidden = !payload;
   if (!payload) return;
-  say.textContent = payload[0];
+  document.getElementById("words").textContent = payload[0];
+  document.getElementById("ask").hidden = !payload[2];
   say.style.setProperty("--dx", payload[1] + "px");
 });
 invoke("ready").then(look);
+
+for (const id of ["yes", "no"]) {
+  document.getElementById(id).addEventListener("click", () => invoke("answer", { yes: id === "yes" }));
+}
 
 him.addEventListener("pointerdown", (e) => {
   if (e.button !== 0) return;

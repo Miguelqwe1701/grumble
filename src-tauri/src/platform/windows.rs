@@ -33,6 +33,25 @@ impl Desktop {
     }
 }
 
+/// The name of a program, in small letters and without ".exe". Empty if unknown.
+pub fn name_of(pid: u32) -> String {
+    let mut app = String::new();
+    unsafe {
+        let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if !p.is_null() {
+            let mut buf = [0u16; 512];
+            let mut n = buf.len() as u32;
+            if QueryFullProcessImageNameW(p, 0, buf.as_mut_ptr(), &mut n) != 0 {
+                let path = String::from_utf16_lossy(&buf[..n as usize]).to_lowercase();
+                let file = path.rsplit('\\').next().unwrap_or_default();
+                app = file.trim_end_matches(".exe").to_string();
+            }
+            CloseHandle(p);
+        }
+    }
+    app
+}
+
 /// The desktop and taskbar are not windows he can stand on.
 fn is_shell(h: HWND) -> bool {
     let mut buf = [0u16; 64];
@@ -152,19 +171,7 @@ impl Eyes for Desktop {
             }
             let mut pid = 0;
             GetWindowThreadProcessId(h, &mut pid);
-            let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-            let mut app = String::new();
-            if !p.is_null() {
-                let mut buf = [0u16; 512];
-                let mut n = buf.len() as u32;
-                if QueryFullProcessImageNameW(p, 0, buf.as_mut_ptr(), &mut n) != 0 {
-                    let path = String::from_utf16_lossy(&buf[..n as usize]).to_lowercase();
-                    let file = path.rsplit('\\').next().unwrap_or_default();
-                    app = file.trim_end_matches(".exe").to_string();
-                }
-                CloseHandle(p);
-            }
-            Front { app, fullscreen: is_full(h), rect: frame(h).map(to_rect) }
+            Front { app: name_of(pid), fullscreen: is_full(h), rect: frame(h).map(to_rect) }
         }
     }
 

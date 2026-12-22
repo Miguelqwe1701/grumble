@@ -12,3 +12,10 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
   content: ""; position: absolute; left: clamp(16px, calc(50% - var(--dx, 0px)), calc(100% - 16px)); bottom: -7px; width: 9px; height: 9px;
   background: inherit; border: solid #26222e; border-width: 0 2px 2px 0; transform: translateX(-50%) rotate(45deg);
 }
+#ask { display: flex; justify-content: center; gap: 8px; margin-top: 5px; pointer-events: auto; }
+#ask[hidden] { display: none; }
+#ask button {
+  font: inherit; line-height: 1; padding: 5px 14px; color: #26222e; background: #ffd98a; border: 2px solid #26222e; border-radius: 9px; cursor: pointer;
+}
+#ask #no { background: #fff; }
+#ask button:hover { filter: brightness(0.93); }

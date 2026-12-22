@@ -3,10 +3,22 @@
 //! What he looks at: where windows are, where the mouse is, the name of the app in
 //! front, how long ago any key or button was used, and how hard AI programs work. He
 //! never reads window titles, notifications, what is on the screen, or which keys are
-//! pressed.
+//! pressed. If the user says yes to it, he also sees if Discord uses the microphone, how
+//! loud it is, and if it makes video. He never records any of it.
 
 use crate::brain::{Rect, Win};
+use crate::call::Call;
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
+    time::Duration,
+};
 
+#[cfg_attr(target_os = "linux", path = "call_linux.rs")]
+#[cfg_attr(windows, path = "call_windows.rs")]
+mod call;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
@@ -61,4 +73,35 @@ pub trait Eyes {
     fn clock(&mut self) -> Clock;
     /// Seconds of processor time used by each program that `wanted` says yes to.
     fn cpu(&mut self, wanted: fn(&str) -> bool) -> Vec<(u32, f64)>;
+}
+
+/// Watches for Discord calls in the background. Only started after the user said yes,
+/// and stops when it is dropped. It never opens the microphone.
+pub struct Ears {
+    now: Arc<Mutex<Call>>,
+    stop: Arc<AtomicBool>,
+}
+
+impl Ears {
+    pub fn open() -> Self {
+        let me = Self { now: Arc::default(), stop: Arc::default() };
+        let (now, stop) = (me.now.clone(), me.stop.clone());
+        std::thread::spawn(move || {
+            let mut watch = call::Watch::new();
+            while !stop.load(Ordering::Relaxed) {
+                let (call, wait) = watch.look();
+                *now.lock().unwrap_or_else(|e| e.into_inner()) = call;
+                std::thread::sleep(Duration::from_millis(wait));
+            }
+        });
+        me
+    }
+    pub fn now(&self) -> Call {
+        *self.now.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+impl Drop for Ears {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
 }

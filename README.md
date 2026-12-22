@@ -12,11 +12,14 @@ He walks on your windows, climbs them, naps, and steals your mouse for a second.
 - Games: he sits down with popcorn and watches. If he gets bored, he plays his own
 - Claude and other AIs: he tells you when they're working and when they're done ([how it works](docs/watch-ai.md))
 - The time, and a few special days
+- Discord calls, **only if you say yes**. He asks first, and you can turn it off any time with **Notice Discord calls** in his menu
 - The kind of app you have open: music, videos, code, chat, art, browsers
 - You leaving and coming back
 - Late nights, early mornings, low battery, way too many windows
 
 **What he can see:** the program's name (like `spotify`), where windows are, where the mouse is, *when* something was pressed, and how hard AI programs are working. **What he never looks at:** which keys you press, window titles, your chats, your notifications, what's on your screen, or your files. He has no internet code, so nothing is sent anywhere. The only things he saves are his own settings and packs. You can turn reactions off in his menu.
+
+**Discord calls are off until you say yes.** Then he sees three more things: if Discord is using your microphone, how loud it is (just a number, like a volume meter), and if Discord is making video, which usually means you share your screen or your camera is on. He never hears, records or saves any sound, and he can't see who you talk to. On Linux he only sees that you are in a call.
 
 ## His menu
 

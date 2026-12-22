@@ -8,12 +8,14 @@ pub struct Settings {
     pub size: String,
     pub steal_mouse: bool,
     pub react: bool,
+    pub watch_ai: bool,
+    pub bouncy: bool,
     pub hide_in_fullscreen: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { pack: "migood".into(), size: "normal".into(), steal_mouse: true, react: true, hide_in_fullscreen: true }
+        Self { pack: "migood".into(), size: "normal".into(), steal_mouse: true, react: true, watch_ai: true, bouncy: false, hide_in_fullscreen: true }
     }
 }
 

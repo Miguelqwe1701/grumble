@@ -10,7 +10,8 @@ s,c=math.sin,math.cos
 ANIMS={'idle':(8,6,1),'walk':(8,12,1),'climb':(8,10,1),'nap':(8,4,1),'fall':(4,12,1),
  'tumble':(8,16,1),'land':(4,8,0),'held':(6,8,1),'steal':(8,16,1),
  'bored':(8,5,1),'sleepy':(8,4,1),'angry':(6,12,1),'happy':(8,12,1),
- 'sit':(8,5,1),'dance':(8,9,1),'cover':(4,8,1)}
+ 'sit':(8,5,1),'dance':(8,9,1),'cover':(4,8,1),
+ 'watch':(12,6,1),'game':(8,10,1),'laptop':(8,8,1),'juggle':(12,14,1)}
 
 def pose(a,i,n):
     p=_pose(a,i,n); p['front']=a not in('walk','climb','steal'); return p
@@ -33,7 +34,7 @@ def _pose(a,i,n):
         p.update(eyes='wide',mouth='yell',brow=0,ear=.9+.2*s(w),hl=(-.85,-.4+.3*s(w)),hr=(.85,-.4-.3*s(w)),
           fl=(-.5,.25+.15*s(w)),fr=(.5,.25-.15*s(w)))
     elif a=='tumble':
-        p.update(rot=t*360,y=-18,eyes='dizzy',mouth='yell',brow=0,ear=.3,hl=(-.9,-.1),hr=(.9,-.1),fl=(-.6,.2),fr=(.6,.2))
+        p.update(eyes='dizzy',mouth='yell',brow=0,ear=.3,hl=(-.9,-.1),hr=(.9,-.1),fl=(-.6,.2),fr=(.6,.2))
     elif a=='land':
         q=[.32,.2,.08,0][i]
         p.update(sq=-q,y=q*20,eyes='dizzy',mouth='grit',ear=-q*2,hl=(-.9,.3+q),hr=(.9,.3+q),fl=(-.7,0),fr=(.7,0),wide=1,extra=[('puff',i/4)])
@@ -62,6 +63,17 @@ def _pose(a,i,n):
           fl=(-.4,.25*max(0,k)),fr=(.4,.25*max(0,-k)),extra=[('note',t),('note',(t+.5)%1)],red=0)
     elif a=='cover':
         p.update(x=.8*(-1)**i,lean=0,sq=-.06,eyes='shut',mouth='grit',brow=3,ear=-.8,hl=(-.62,-.72),hr=(.62,-.72),fl=(-.35,0),fr=(.35,0),cover=1)
+    elif a=='watch':      # popcorn: hand goes from the bucket to his mouth
+        up=i%6 in(2,3); p.update(sit=1,sq=.02*s(w),eyes='wide' if i in(8,9) else 'open',mouth='o' if up else 'flat',brow=0,ear=.2*s(w),
+          hl=(-.2,.8),hr=(.5,-.3) if up else (.75,.55),swing=s(w),extra=[('popcorn',i)])
+    elif a=='game':
+        k=(-1)**i; p.update(sit=1,x=.7*k,lean=2*s(w),sq=.03*s(2*w),eyes='open',mouth='grit' if i<5 else 'grin',brow=2,ear=.3*s(2*w),
+          hl=(.3,.65),hr=(.65,.6),swing=s(w),extra=[('pad',i)])
+    elif a=='laptop':
+        p.update(sit=1,sq=.02*s(w),eyes='half' if i==6 else 'open',mouth='flat',brow=1,ear=-.1+.1*s(w),lean=3,
+          hl=(.5,.7+.12*(i%2)),hr=(.85,.6+.12*((i+1)%2)),swing=0,extra=[('laptop',i)])
+    elif a=='juggle':
+        p.update(eyes='wide',mouth='o',brow=0,ear=.2*s(3*w),y=-1.5*abs(s(3*w)),hl=(-.85,.2+.2*s(3*w)),hr=(.85,.2-.2*s(3*w)),fl=(-.35,0),fr=(.35,0),extra=[('balls',t)])
     return p
 
 class Cv:
@@ -311,6 +323,22 @@ def extras(v,p,g):
         if k=='z':
             z=2.5+3.5*t; x,y=(38 if not g else 86)+10*t*(1 if g else -1)+3*s(t*9),72-36*t
             v.line([(x-z,y-z),(x+z,y-z),(x-z,y+z),(x+z,y+z)],2.2,(96,110,200,255))
+        elif k=='popcorn':
+            v.poly([(76,97),(98,97),(95,117),(79,117)],(250,246,238,255),1.5)
+            for x in(79.5,86,92.5): v.poly([(x-1.6,97.8),(x+1.6,97.8),(x+1.3-(x-87)*.12,116.4),(x-1.3-(x-87)*.12,116.4)],(222,70,62,255))
+            for x,y in((79,95),(84,92.5),(90,93),(95,95.5),(87,95.5)): v.ell(x,y,3.2,2.8,(255,240,190,255),1)
+            if t%6 in(1,2): v.ell(88+3*(t%6),86-6*(t%6),2.4,2.1,(255,240,190,255),1)
+        elif k=='pad':
+            y=99+(t%2)*.8; v.ell(78,y+3,5,5.5,(70,74,96,255),1.4); v.ell(98,y+3,5,5.5,(70,74,96,255),1.4); v.poly([(77,y-4),(99,y-4),(100,y+3),(76,y+3)],(70,74,96,255)); v.line([(77,y-4.6),(99,y-4.6)],1.4,INK)
+            v.line([(79,y),(84,y)],1.6,(235,235,245,255)); v.line([(81.5,y-2.5),(81.5,y+2.5)],1.6,(235,235,245,255))
+            v.ell(93,y+1.4,1.5,1.5,(90,200,120,255) if t%4<2 else (250,250,250,255)); v.ell(96.5,y-1.4,1.5,1.5,(238,88,80,255) if t%4>1 else (250,250,250,255))
+        elif k=='laptop':
+            v.poly([(80,113),(104,113),(107,118),(77,118)],(176,182,200,255),1.4); v.poly([(102,113),(110,94),(114,95),(106,114)],(120,126,150,255),1.4)
+            v.line([(100.6,111.5),(107.6,95)],1.8,(120,220,255,255) if t%4 else (190,240,255,255))
+            for j in range(3): v.line([(83+6*j+(t%2),115.4),(86+6*j+(t%2),115.4)],1.3,INK)
+        elif k=='balls':
+            for j,col in enumerate(((238,88,80,255),(250,196,60,255),(96,160,240,255))):
+                u=(t+j/3)%1*2; f=u%1; d=1 if u<1 else -1; v.ell(64+d*(f*56-28),80-4*f*(1-f)*62,4.4,4.4,col,1.4)
         elif k=='note':
             sd=1 if (p['extra'].index((k,t))) else -1; x,y=64+sd*(44+4*s(t*TAU)),66-38*t; col=(150,96,214,255)
             v.ell(x,y,3.4,2.7,col); v.line([(x+2.8,y),(x+2.8,y-10),(x+7,y-7.5)],1.8,col)

@@ -15,7 +15,20 @@ function draw() {
   pen.drawImage(img, 0, 0, him.width, him.height);
 }
 
-function look({ no, body, moves }) {
+let feet = 0, middle = 0;
+
+// Spin around his middle, and squash towards his feet.
+function shape([angle, wide, tall]) {
+  const down = (feet - middle).toFixed(1);
+  him.style.transform = `translateX(-50%) translateY(${down}px) scale(${wide / 100}, ${tall / 100}) translateY(${-down}px) rotate(${angle}deg)`;
+}
+
+function look({ no, body, feet: f, middle: m, under, moves }) {
+  feet = f * body;
+  middle = feet - m * body;
+  him.style.transformOrigin = `50% ${middle}px`;
+  document.documentElement.style.setProperty("--under", under * body + "px");
+  shape([0, 100, 100]);
   document.documentElement.style.setProperty("--body", body + "px");
   him.style.width = him.style.height = body + "px";
   him.width = him.height = Math.round(body * devicePixelRatio);
@@ -29,6 +42,7 @@ function look({ no, body, moves }) {
 }
 
 listen("frame", (e) => { now = e.payload; draw(); });
+listen("shape", (e) => shape(e.payload));
 listen("look", (e) => look(e.payload));
 listen("say", ({ payload }) => {
   say.hidden = !payload;

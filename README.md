@@ -4,16 +4,19 @@ A grumpy little gremlin who lives on your screen.
 
 ![All the gremlins](docs/gremlins.gif)
 
-He walks on your windows, climbs them, naps, and steals your mouse for a second. You can grab him and throw him. He gets mad about it. If you rub the mouse on him, he secretly likes it.
+He walks on your windows, climbs them, naps, and steals your mouse for a second. You can grab him, swing him around and throw him. He spins, bounces off the walls and rolls, then gets mad about it. If you rub the mouse on him, he secretly likes it.
 
 ## What he reacts to
 
 - Typing very fast (he covers his ears)
-- The kind of app you have open: games, music, videos, code, chat, art, browsers
+- Games: he sits down with popcorn and watches. If he gets bored, he plays his own
+- Claude and other AIs: he tells you when they're working and when they're done ([how it works](docs/watch-ai.md))
+- The time, and a few special days
+- The kind of app you have open: music, videos, code, chat, art, browsers
 - You leaving and coming back
 - Late nights, early mornings, low battery, way too many windows
 
-**What he can see:** the program's name (like `spotify`), where windows are, where the mouse is, and *when* something was pressed. **What he never looks at:** which keys you press, window titles, what's on your screen, or your files. He has no internet code, so nothing is sent anywhere. The only things he saves are his own settings and packs. You can turn reactions off in his menu.
+**What he can see:** the program's name (like `spotify`), where windows are, where the mouse is, *when* something was pressed, and how hard AI programs are working. **What he never looks at:** which keys you press, window titles, your chats, your notifications, what's on your screen, or your files. He has no internet code, so nothing is sent anywhere. The only things he saves are his own settings and packs. You can turn reactions off in his menu.
 
 ## His menu
 
@@ -22,7 +25,8 @@ Right click him, or click his icon near the clock.
 - **Behave** hides him. Click it again, or start Grumble again, to bring him back.
 - **Gremlin** picks who lives on your screen: Migood, Grumble, Sticky, Burnt Toast or Wisp.
 - You can also change his size, stop the mouse stealing, and start him with the PC.
-- He hides by himself when a game is fullscreen.
+- **Extra bouncy** makes him bounce for much longer.
+- When a game is fullscreen, he jumps to your other monitor. With only one monitor, he hides.
 
 ## Make your own gremlin
 

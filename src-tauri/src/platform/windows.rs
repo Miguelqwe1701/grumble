@@ -1,22 +1,25 @@
-use super::{Battery, Eyes, Front};
+use super::{Battery, Clock, Eyes, Front, Seen};
 use crate::brain::{Rect, Win};
 use std::{ffi::c_void, mem::{size_of, zeroed}};
 use windows_sys::Win32::{
-    Foundation::{CloseHandle, HWND, LPARAM, POINT, RECT},
+    Foundation::{CloseHandle, FILETIME, HWND, INVALID_HANDLE_VALUE, LPARAM, POINT, RECT},
     Graphics::{
         Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS},
         Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST},
     },
     System::{
+        Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+        },
         Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS},
         SystemInformation::{GetLocalTime, GetTickCount},
-        Threading::{GetCurrentProcessId, OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION},
+        Threading::{GetCurrentProcessId, GetProcessTimes, OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION},
     },
     UI::{
         Input::KeyboardAndMouse::{GetAsyncKeyState, GetLastInputInfo, LASTINPUTINFO, VK_LBUTTON, VK_RBUTTON},
         WindowsAndMessaging::{
             EnumWindows, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongW, GetWindowRect,
-            GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetCursorPos, GWL_EXSTYLE,
+            GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetCursorPos, GWL_EXSTYLE, GWL_STYLE, WS_CAPTION,
             WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
         },
     },
@@ -50,8 +53,27 @@ fn frame(h: HWND) -> Option<RECT> {
     }
 }
 
+/// Does this window fill its whole monitor? Maximized windows keep their title bar.
+fn is_full(h: HWND) -> bool {
+    unsafe {
+        let mut mi: MONITORINFO = zeroed();
+        mi.cbSize = size_of::<MONITORINFO>() as u32;
+        let mut r: RECT = zeroed();
+        if GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi) == 0 || GetWindowRect(h, &mut r) == 0 {
+            return false;
+        }
+        let m = mi.rcMonitor;
+        let fits = r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom;
+        fits && GetWindowLongW(h, GWL_STYLE) as u32 & WS_CAPTION != WS_CAPTION
+    }
+}
+
+fn to_rect(r: RECT) -> Rect {
+    Rect::new(r.left.into(), r.top.into(), r.right.into(), r.bottom.into())
+}
+
 unsafe extern "system" fn add(h: HWND, out: LPARAM) -> i32 {
-    let out = &mut *(out as *mut Vec<Win>);
+    let out = &mut *(out as *mut Vec<Seen>);
     if IsWindowVisible(h) == 0 || IsIconic(h) != 0 || GetWindowTextLengthW(h) == 0 {
         return 1;
     }
@@ -70,14 +92,14 @@ unsafe extern "system" fn add(h: HWND, out: LPARAM) -> i32 {
         return 1;
     }
     if let Some(r) = frame(h).filter(|r| r.right - r.left > 80 && r.bottom - r.top > 40) {
-        out.push(Win { id: h as usize as u64, rect: Rect::new(r.left.into(), r.top.into(), r.right.into(), r.bottom.into()) });
+        out.push(Seen { win: Win { id: h as usize as u64, rect: to_rect(r) }, full: is_full(h) });
     }
     1
 }
 
 impl Eyes for Desktop {
-    fn windows(&mut self) -> Vec<Win> {
-        let mut out: Vec<Win> = Vec::new();
+    fn windows(&mut self) -> Vec<Seen> {
+        let mut out: Vec<Seen> = Vec::new();
         unsafe { EnumWindows(Some(add), &mut out as *mut _ as LPARAM) };
         out
     }
@@ -103,15 +125,6 @@ impl Eyes for Desktop {
             if h.is_null() || is_shell(h) {
                 return Front::default();
             }
-            let mut mi: MONITORINFO = zeroed();
-            mi.cbSize = size_of::<MONITORINFO>() as u32;
-            GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi);
-            let m = mi.rcMonitor;
-            let mut r: RECT = zeroed();
-            GetWindowRect(h, &mut r);
-            // A maximized window hangs a little over the edges, a fullscreen one fits exactly.
-            let fullscreen = (r.left, r.top, r.right, r.bottom) == (m.left, m.top, m.right, m.bottom);
-
             let mut pid = 0;
             GetWindowThreadProcessId(h, &mut pid);
             let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
@@ -126,7 +139,7 @@ impl Eyes for Desktop {
                 }
                 CloseHandle(p);
             }
-            Front { app, fullscreen }
+            Front { app, fullscreen: is_full(h), rect: frame(h).map(to_rect) }
         }
     }
 
@@ -147,11 +160,42 @@ impl Eyes for Desktop {
         }
     }
 
-    fn hour(&mut self) -> u32 {
+    fn clock(&mut self) -> Clock {
         unsafe {
             let mut t = zeroed();
             GetLocalTime(&mut t);
-            t.wHour.into()
+            Clock { hour: t.wHour.into(), minute: t.wMinute.into(), month: t.wMonth.into(), day: t.wDay.into() }
         }
+    }
+
+    fn cpu(&mut self, wanted: fn(&str) -> bool) -> Vec<(u32, f64)> {
+        let mut out = Vec::new();
+        unsafe {
+            let all = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if all == INVALID_HANDLE_VALUE {
+                return out;
+            }
+            let mut e: PROCESSENTRY32W = zeroed();
+            e.dwSize = size_of::<PROCESSENTRY32W>() as u32;
+            let mut more = Process32FirstW(all, &mut e);
+            while more != 0 {
+                let n = e.szExeFile.iter().position(|c| *c == 0).unwrap_or(0);
+                if wanted(&String::from_utf16_lossy(&e.szExeFile[..n]).to_lowercase()) {
+                    let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, e.th32ProcessID);
+                    if !p.is_null() {
+                        let [mut a, mut b, mut kernel, mut user]: [FILETIME; 4] = zeroed();
+                        if GetProcessTimes(p, &mut a, &mut b, &mut kernel, &mut user) != 0 {
+                            // Windows counts in steps of 100 nanoseconds.
+                            let secs = |t: FILETIME| ((u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime)) as f64 / 1e7;
+                            out.push((e.th32ProcessID, secs(kernel) + secs(user)));
+                        }
+                        CloseHandle(p);
+                    }
+                }
+                more = Process32NextW(all, &mut e);
+            }
+            CloseHandle(all);
+        }
+        out
     }
 }

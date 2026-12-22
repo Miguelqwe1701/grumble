@@ -44,12 +44,14 @@ held = ["Put me down!"]
 
 Only `idle` and `walk` are needed. If one is missing, he uses the closest one you have.
 
-`idle` `walk` `climb` `nap` `fall` `tumble` `land` `held` `steal` `bored` `sleepy` `angry` `happy` `sit` `dance` `cover`
+`idle` `walk` `climb` `nap` `fall` `tumble` `land` `held` `steal` `bored` `sleepy` `angry` `happy` `sit` `dance` `cover` `watch` `game` `laptop` `juggle`
 
-(`tumble` is for spinning after a throw. `cover` is for covering his ears when you type fast.)
+(`tumble` is for flying after a throw. Draw him upright, the app spins him. `cover` is for covering his ears when you type fast. `watch` is for watching you play, and `game` is him playing.)
 
 ## Things he can say
 
-`hello` `idle` `bored` `sleepy` `angry` `happy` `nap` `wake` `held` `thrown` `land` `shaken` `climb` `steal` `pet` `typing` `browser` `code` `game` `music` `video` `chat` `art` `back` `late` `morning` `battery` `windows`
+`hello` `idle` `bored` `sleepy` `angry` `happy` `nap` `wake` `held` `thrown` `land` `shaken` `climb` `steal` `pet` `typing` `browser` `code` `game` `music` `video` `chat` `art` `back` `late` `morning` `battery` `windows` `bounce` `hop` `watching` `playing` `time` `hour` `ai` `ai_start` `ai_busy` `ai_done` `ai_asks` `christmas` `newyear` `halloween`
+
+You can write `{time}` in a line, and he says the real time there. Popular games can have their own lines too: `roblox` `minecraft` `fortnite` `valorant` `geometrydash` `terraria`
 
 If something is wrong with your pack, he tells you what to fix.

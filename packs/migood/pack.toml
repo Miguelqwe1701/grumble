@@ -69,6 +69,22 @@ fps = 9
 frames = 4
 fps = 8
 
+[moves.watch]
+frames = 12
+fps = 6
+
+[moves.game]
+frames = 8
+fps = 10
+
+[moves.laptop]
+frames = 8
+fps = 8
+
+[moves.juggle]
+frames = 12
+fps = 14
+
 [says]
 hello = ["I-it's not like I wanted to live here!", "Hmph. You're lucky I showed up.", "Don't get the wrong idea, dummy."]
 idle = ["What? I wasn't looking at you!", "Hmph.", "My headphones are cooler than yours.", "I'm only here because it's warm."]
@@ -84,3 +100,8 @@ late = ["Go to bed, dummy! I'm not worried or anything!", "It's so late... sleep
 code = ["Did you paste that twice again?", "Your code is fine. I GUESS."]
 game = ["Let me play! I'd win.", "You call that skill?"]
 music = ["This is MY song!", "I'm not dancing! It's a stretch!"]
+watching = ["I could beat this with my eyes closed.", "D-don't lose while I'm watching, dummy!", "Popcorn? Get your own!"]
+ai_done = ["Your AI's done! N-not that I was watching for you!", "Hey dummy, the robot's finished!"]
+ai_busy = ["Hmph. I could do that faster.", "It's still working. I-I'll wait with you."]
+hour = ["It's {time}, dummy. N-not that I'm counting.", "{time}. Drink some water, baka."]
+hop = ["Move over! I'm coming!", "I-I just like this screen better!"]

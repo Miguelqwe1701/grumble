@@ -53,6 +53,12 @@ pub struct World {
     pub size: f64,
     /// Screen pixels per "normal" pixel.
     pub scale: f64,
+    /// Bounces for much longer.
+    pub bouncy: bool,
+    /// The middle of the game being played, if there is one.
+    pub game: Option<f64>,
+    /// An AI is busy right now.
+    pub ai_busy: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -135,17 +141,54 @@ pub enum Event {
     Typing,
     Browser,
     Code,
-    Game,
+    /// A game was opened. Popular ones have their own lines.
+    Game(&'static str),
     Music,
     Video,
     Chat,
     Art,
+    /// An AI app was opened.
+    Ai,
+    /// An AI started working, finished, or wants an answer.
+    AiStart,
+    AiDone,
+    AiAsks,
     Away,
     Back,
     Late,
     Morning,
+    Hour,
+    Holiday(&'static str),
     LowBattery,
     ManyWindows,
+}
+
+impl Event {
+    /// The name of the lines he picks from.
+    pub fn topic(self) -> &'static str {
+        match self {
+            Event::Hello => "hello",
+            Event::Typing => "typing",
+            Event::Browser => "browser",
+            Event::Code => "code",
+            Event::Game(name) | Event::Holiday(name) => name,
+            Event::Music => "music",
+            Event::Video => "video",
+            Event::Chat => "chat",
+            Event::Art => "art",
+            Event::Ai => "ai",
+            Event::AiStart => "ai_start",
+            Event::AiDone => "ai_done",
+            Event::AiAsks => "ai_asks",
+            Event::Away => "away",
+            Event::Back => "back",
+            Event::Late => "late",
+            Event::Morning => "morning",
+            Event::Hour => "hour",
+            Event::LowBattery => "battery",
+            Event::ManyWindows => "windows",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -173,6 +216,12 @@ enum Doing {
     Fall,
     Land(f64),
     Held,
+    /// Rolling along the ground after a throw.
+    Roll,
+    /// Turning the right way up again.
+    GetUp,
+    /// A big jump to another monitor. Goes from 0 to 1.
+    Hop(f64),
     /// Running at the mouse. The number is how long before he gives up.
     Chase(f64),
     Leap(f64),
@@ -197,6 +246,16 @@ pub struct Brain {
     ground: Option<u64>,
     ground_rect: Option<Rect>,
     spin: bool,
+    /// How far he is turned, in degrees, and how fast he turns.
+    angle: f64,
+    turn: f64,
+    /// Squashed (below 0) or stretched (above 0), like a spring.
+    squash: f64,
+    squash_v: f64,
+    hop: [(f64, f64); 2],
+    swing_v: f64,
+    held_for: f64,
+    dt: f64,
 
     anger: f64,
     joy: f64,
@@ -214,6 +273,8 @@ pub struct Brain {
     now: f64,
     rng: Dice,
     last_line: String,
+    /// Like "3 PM". Goes in lines that have {time} in them.
+    pub time_text: String,
 
     /// Set when he wants the real mouse moved here.
     pub push_cursor: Option<(f64, f64)>,
@@ -223,6 +284,8 @@ const GRAVITY: f64 = 1900.0;
 const WALK: f64 = 62.0;
 const CLIMB: f64 = 70.0;
 const RUN: f64 = 260.0;
+/// From his feet up to the point he spins around, as a part of his size.
+pub const MIDDLE: f64 = 0.27;
 
 impl Brain {
     pub fn new(seed: u64) -> Self {
@@ -236,6 +299,14 @@ impl Brain {
             ground: None,
             ground_rect: None,
             spin: false,
+            angle: 0.0,
+            turn: 0.0,
+            squash: 0.0,
+            squash_v: 0.0,
+            hop: [(0.0, 0.0); 2],
+            swing_v: 0.0,
+            held_for: 0.0,
+            dt: 0.016,
             anger: 0.0,
             joy: 0.0,
             tired: 0.1,
@@ -251,6 +322,7 @@ impl Brain {
             now: 0.0,
             rng: Dice(RefCell::new(fastrand::Rng::with_seed(seed))),
             last_line: String::new(),
+            time_text: String::new(),
             push_cursor: None,
         }
     }
@@ -277,6 +349,17 @@ impl Brain {
         .map_or(Mood::Fine, |(_, m)| m)
     }
 
+    /// How to draw him: turned by this many degrees, and stretched this much (wide, tall).
+    pub fn shape(&self) -> (f64, f64, f64) {
+        let tall = 1.0 + self.squash;
+        (self.angle, 1.0 / tall.sqrt(), tall)
+    }
+
+    /// Is he turned enough that his picture no longer matches the upright one?
+    pub fn turned(&self) -> bool {
+        self.angle.abs() > 12.0
+    }
+
     pub fn is_held(&self) -> bool {
         self.doing == Doing::Held
     }
@@ -300,6 +383,7 @@ impl Brain {
     /// How long the app can wait before the next step. Resting is cheap.
     pub fn next_tick_ms(&self) -> u64 {
         match self.doing {
+            _ if self.squash.abs() > 0.01 || self.squash_v.abs() > 0.1 => 16,
             Doing::Pose(..) | Doing::Land(_) => 40,
             Doing::Nap(_) => 90,
             _ => 16,
@@ -320,6 +404,9 @@ impl Brain {
         self.doing = Doing::Held;
         self.trail.clear();
         self.ground = None;
+        self.swing_v = 0.0;
+        self.held_for = 0.0;
+        self.squash_v += 3.0;
         self.bored = 0.0;
         self.tired *= 0.6;
         self.anger = (self.anger + 0.14).min(1.0);
@@ -349,7 +436,9 @@ impl Brain {
             self.anger = (self.anger + 0.25).min(1.0);
             self.say(pack, "thrown", true);
         }
-        self.start_fall(vx, vy, thrown);
+        let swing = self.swing_v.to_degrees();
+        self.start_fall(vx, vy, thrown || swing.abs() > 400.0);
+        self.turn = swing + vx / (w.size * 0.35) * 25.0;
     }
 
     pub fn event(&mut self, e: Event, pack: &Pack) {
@@ -359,53 +448,45 @@ impl Brain {
                 b.set(Doing::Pose(name, secs));
             }
         };
-        let topic = match e {
-            Event::Hello => "hello",
+        match e {
             Event::Typing => {
                 self.anger = (self.anger + 0.2).min(1.0);
                 pose(self, "cover", 3.5);
-                "typing"
             }
             Event::Music => {
                 self.joy = (self.joy + 0.5).min(1.0);
                 self.bored = 0.0;
                 pose(self, "dance", 9.0);
-                "music"
             }
             Event::Video => {
                 self.bored = 0.0;
-                pose(self, "sit", 14.0);
-                "video"
+                pose(self, "watch", 14.0);
             }
-            Event::Game => {
+            Event::Game(_) => {
                 self.joy = (self.joy + 0.3).min(1.0);
-                "game"
+                self.bored = 0.0;
+                pose(self, "watch", 16.0);
             }
-            Event::Browser => "browser",
-            Event::Code => "code",
-            Event::Chat => "chat",
-            Event::Art => "art",
+            Event::AiStart => pose(self, "laptop", 10.0),
+            Event::AiDone => {
+                self.joy = (self.joy + 0.3).min(1.0);
+                self.squash_v += 4.0;
+                pose(self, "happy", 5.0);
+            }
+            Event::Holiday(_) => pose(self, "dance", 6.0),
             Event::Away => {
                 if resting {
                     self.set(Doing::Nap(f64::MAX));
                 }
                 return;
             }
-            Event::Back => {
-                if matches!(self.doing, Doing::Nap(_)) {
-                    self.set(Doing::Pose("idle", 3.0));
-                }
-                "back"
-            }
-            Event::Late => {
-                self.tired = self.tired.max(0.8);
-                "late"
-            }
-            Event::Morning => "morning",
-            Event::LowBattery => "battery",
-            Event::ManyWindows => "windows",
-        };
-        self.say(pack, topic, matches!(e, Event::Hello | Event::Back | Event::LowBattery));
+            Event::Back if matches!(self.doing, Doing::Nap(_)) => self.set(Doing::Pose("idle", 3.0)),
+            Event::Late => self.tired = self.tired.max(0.8),
+            _ => {}
+        }
+        let urgent = matches!(e, Event::Hello | Event::Back | Event::LowBattery | Event::AiDone | Event::AiAsks);
+        let topic = if matches!(e, Event::Game(_)) && pack.lines(e.topic()).is_empty() { "game" } else { e.topic() };
+        self.say(pack, topic, urgent);
     }
 
     /// Say a line about `topic`. Unless it is urgent, he will not talk too often.
@@ -423,7 +504,7 @@ impl Brain {
         }
         self.last_line = line.clone();
         let secs = 2.2 + line.chars().count() as f64 * 0.055;
-        self.bubble = Some(Bubble { text: line.clone(), left: secs });
+        self.bubble = Some(Bubble { text: line.replace("{time}", &self.time_text), left: secs });
         self.quiet = secs + 22.0;
     }
 
@@ -431,6 +512,7 @@ impl Brain {
 
     pub fn tick(&mut self, dt: f64, w: &World, pack: &Pack) {
         let dt = dt.clamp(0.0, 0.1);
+        self.dt = dt.max(0.001);
         self.now += dt;
         self.clock += dt;
         self.push_cursor = None;
@@ -446,16 +528,24 @@ impl Brain {
             return;
         }
         self.feel(dt);
+        self.wobble(dt);
+        // His monitor is gone, or a fullscreen game took it. Jump to another one!
+        let busy = matches!(self.doing, Doing::Held | Doing::Hop(_));
+        if !busy && !w.areas.iter().any(|a| self.x >= a.l - 1.0 && self.x <= a.r + 1.0 && self.y > a.t - w.size * 5.0 && self.y <= a.b + 2.0) {
+            self.start_hop(w);
+            self.say(pack, "hop", true);
+        }
         self.feel_rub(dt, w, pack);
 
         // Stay on the thing he is standing on, or fall off it.
-        if matches!(self.doing, Doing::Pose(..) | Doing::Walk(_) | Doing::Nap(_) | Doing::Land(_) | Doing::Chase(_)) {
+        if matches!(self.doing, Doing::Pose(..) | Doing::Walk(_) | Doing::Nap(_) | Doing::Land(_) | Doing::Chase(_) | Doing::Roll | Doing::GetUp) {
             self.follow_ground(w, pack);
         }
 
         match self.doing {
             Doing::Pose(name, left) => {
-                if left <= dt {
+                let game_over = name == "watch" && w.game.is_none() && left > 14.0;
+                if left <= dt || game_over {
                     self.choose(w, pack);
                 } else {
                     self.doing = Doing::Pose(name, left - dt);
@@ -489,6 +579,15 @@ impl Brain {
             }
             Doing::Climb(edge, until) => self.climb(edge, until, dt, w, pack),
             Doing::Held => self.dangle(dt, w),
+            Doing::Roll => self.roll(dt, w),
+            Doing::GetUp => {
+                self.angle *= (-dt * 9.0).exp();
+                if self.angle.abs() < 3.0 {
+                    self.angle = 0.0;
+                    self.set(Doing::Land(0.9));
+                }
+            }
+            Doing::Hop(k) => self.hop_along(k + dt / 0.75, w),
             Doing::Fall => self.fly(dt, w, pack),
             Doing::Chase(left) => self.chase(left - dt, dt, w, pack),
             Doing::Leap(_) => {
@@ -523,6 +622,7 @@ impl Brain {
             Doing::Climb(..) => "climb",
             Doing::Nap(_) => "nap",
             Doing::Fall if self.spin => "tumble",
+            Doing::Roll | Doing::GetUp | Doing::Hop(_) => "tumble",
             Doing::Fall | Doing::Leap(_) => "fall",
             Doing::Land(_) => "land",
             Doing::Held => "held",
@@ -540,6 +640,21 @@ impl Brain {
         if !matches!(self.doing, Doing::Nap(_)) {
             self.tired = (self.tired + dt / 700.0).min(1.0);
             self.bored = (self.bored + dt / 300.0).min(1.0);
+        }
+    }
+
+    /// The squash and stretch spring.
+    fn wobble(&mut self, dt: f64) {
+        let mut left = dt;
+        while left > 0.0 {
+            let d = left.min(0.008);
+            self.squash_v += (-420.0 * self.squash - 13.0 * self.squash_v) * d;
+            self.squash = (self.squash + self.squash_v * d).clamp(-0.45, 0.4);
+            left -= d;
+        }
+        // In normal falls and walks he turns upright again by himself.
+        if !self.spin && !matches!(self.doing, Doing::Held | Doing::Roll | Doing::GetUp | Doing::Hop(_)) {
+            self.angle *= (-dt * 10.0).exp();
         }
     }
 
@@ -579,16 +694,32 @@ impl Brain {
         let roll = self.rng.f64();
         if self.wants_mouse(w) {
             self.steal_wait = 240.0 + 360.0 * self.rng.f64();
-            self.set(Doing::Chase(4.0));
-            return;
+            return self.set(Doing::Chase(4.0));
         }
         if self.tired > 0.45 && roll < self.tired * 0.4 {
             self.set(Doing::Nap(35.0 + 60.0 * self.rng.f64()));
-            self.say(pack, "nap", false);
+            return self.say(pack, "nap", false);
+        }
+        // Sit down and watch the game, until he gets bored of it.
+        if let Some(x) = w.game.filter(|_| self.bored < 0.8 && roll < 0.8) {
+            self.right = x >= self.x;
+            self.set(Doing::Pose("watch", 14.0 + 16.0 * self.rng.f64()));
+            if self.rng.f64() < 0.35 {
+                self.say(pack, "watching", false);
+            }
+            return;
+        }
+        if w.ai_busy && self.bored < 0.8 && roll < 0.55 {
+            self.set(Doing::Pose("laptop", 8.0 + 10.0 * self.rng.f64()));
+            if self.rng.f64() < 0.3 {
+                self.say(pack, "ai_busy", false);
+            }
             return;
         }
         if self.rng.f64() < 0.3 {
             let topic = match mood {
+                // Sometimes he just tells you the time.
+                Mood::Fine if self.rng.f64() < 0.15 => "time",
                 Mood::Fine => "idle",
                 Mood::Bored => "bored",
                 Mood::Sleepy => "sleepy",
@@ -596,6 +727,22 @@ impl Brain {
                 Mood::Happy => "happy",
             };
             self.say(pack, topic, false);
+        }
+        // Find something to do. What he picks depends on his mood.
+        let (chance, fun): (f64, &[&'static str]) = match mood {
+            Mood::Bored => (0.55, &["game", "game", "juggle", "laptop", "dance"]),
+            Mood::Happy => (0.45, &["dance", "juggle", "game"]),
+            Mood::Fine => (0.2, &["laptop", "game", "juggle", "sit"]),
+            Mood::Angry | Mood::Sleepy => (0.0, &[]),
+        };
+        if self.rng.f64() < chance {
+            let name = fun[self.rng.usize(..fun.len())];
+            self.bored = (self.bored - 0.35).max(0.0);
+            self.set(Doing::Pose(name, 8.0 + 12.0 * self.rng.f64()));
+            if name == "game" {
+                self.say(pack, "playing", false);
+            }
+            return;
         }
         let jumpy = if mood == Mood::Bored || mood == Mood::Happy { 0.22 } else { 0.1 };
         if self.rng.f64() < jumpy && self.jump_to_window(w) {
@@ -634,7 +781,12 @@ impl Brain {
                 if dx.abs() > w.size * 0.8 || dy.abs() > w.size * 0.6 {
                     self.say(pack, "shaken", false);
                     self.anger = (self.anger + 0.1).min(1.0);
-                    return self.start_fall(dx.signum() * 120.0 * w.scale, -160.0 * w.scale, true);
+                    // Flung! He keeps the speed of the window.
+                    let top = 1500.0 * w.scale;
+                    let (vx, vy) = ((dx / self.dt).clamp(-top, top), (dy / self.dt).clamp(-top, 0.0));
+                    self.start_fall(vx, vy - 200.0 * w.scale, true);
+                    self.turn = vx / (w.size * 0.35) * 30.0;
+                    return;
                 }
                 // Resizing from the left moves the edge, but not the floor under him.
                 if (rect.r - old.r - dx).abs() < 1.0 {
@@ -771,8 +923,8 @@ impl Brain {
         let rise = self.y - f.y + 40.0 * w.scale;
         let vy = (2.0 * g * rise).sqrt();
         let time = vy / g + (2.0 * 40.0 * w.scale / g).sqrt();
-        self.right = tx >= self.x;
         self.start_fall((tx - self.x) / time, -vy, false);
+        self.right = tx >= f64::midpoint(f.l, f.r) || self.vx > 0.0;
         true
     }
 
@@ -783,6 +935,9 @@ impl Brain {
         if vx.abs() > 1.0 {
             self.right = vx > 0.0;
         }
+        if vy < -100.0 {
+            self.squash_v += 3.5;
+        }
         self.set(Doing::Fall);
     }
 
@@ -790,6 +945,10 @@ impl Brain {
     fn fly(&mut self, dt: f64, w: &World, pack: &Pack) {
         let y0 = self.y;
         self.vy = (self.vy + GRAVITY * w.scale * dt).min(2800.0 * w.scale);
+        if self.spin {
+            self.turn = self.turn.clamp(-1400.0, 1400.0);
+            self.angle += self.turn * dt;
+        }
         let x0 = self.x;
         self.x += self.vx * dt;
         self.y += self.vy * dt;
@@ -799,16 +958,17 @@ impl Brain {
         if w.blocked(self.x, y0) && !w.blocked(x0, y0) {
             // The side of a lower monitor works like a wall.
             self.x = x0;
-            self.vx = -self.vx * 0.55;
-            self.right = self.vx > 0.0;
+            self.hit_wall(w);
         }
         if self.x < b.l + half || self.x > b.r - half {
             self.x = self.x.clamp(b.l + half, b.r - half);
-            self.vx = -self.vx * 0.55;
-            self.right = self.vx > 0.0;
+            self.hit_wall(w);
         }
-        if self.y - w.size < b.t - w.size * 3.0 && self.vy < 0.0 {
-            self.vy *= 0.5;
+        // Bonk! Thrown gremlins bounce off the top of the screen too.
+        let top = w.nearest_area(self.x, self.y).map_or(b.t, |a| a.t);
+        if self.spin && self.vy < 0.0 && self.y - w.size * 0.7 < top {
+            self.vy = -self.vy * self.bounce(w);
+            self.squash_v -= 5.0;
         }
         if self.vy < 0.0 {
             return;
@@ -824,44 +984,139 @@ impl Brain {
         // Between monitors, or under every floor: put him back on the closest one.
         if self.y > b.b || !w.areas.iter().any(|a| self.x >= a.l && self.x <= a.r && self.y <= a.b) {
             if let Some(a) = w.nearest_area(self.x, self.y) {
-                self.x = self.x.clamp(a.l + half, a.r - half);
+                let x = self.x.clamp(a.l + half, a.r - half);
+                if (x - self.x).abs() > w.size || self.y > a.b + w.size * 2.0 {
+                    return self.start_hop(w);
+                }
+                self.x = x;
                 self.land(Floor { l: a.l, r: a.r, y: a.b, win: None }, w, pack);
             }
         }
     }
 
+    fn bounce(&self, w: &World) -> f64 {
+        if w.bouncy { 0.82 } else { 0.55 }
+    }
+
+    fn hit_wall(&mut self, w: &World) {
+        self.vx = -self.vx * self.bounce(w);
+        self.turn = -self.turn * 0.8;
+        self.right = self.vx > 0.0;
+        self.squash_v += self.vx.abs() / w.scale / 220.0;
+    }
+
     fn land(&mut self, f: Floor, w: &World, pack: &Pack) {
-        let hard = self.vy > 1250.0 * w.scale || self.spin;
+        let speed = self.vy / w.scale;
         self.y = f.y;
-        if self.spin && self.vy > 500.0 * w.scale {
-            // One little bounce first.
-            self.vy = -self.vy * 0.32;
-            self.vx *= 0.5;
-            if self.vy > -420.0 * w.scale {
-                self.spin = false;
-            }
-            return;
+        self.squash_v -= speed / 170.0;
+        // A hard fall turns into a bounce as well.
+        if !self.spin && speed > 1300.0 {
+            self.spin = true;
+            self.turn = if self.right { 260.0 } else { -260.0 };
         }
+        if self.spin {
+            let rolling = self.vx / (w.size * 0.35) * 57.3;
+            if speed > 260.0 {
+                self.vy = -self.vy * self.bounce(w);
+                self.vx *= 0.86;
+                self.turn = self.turn * 0.35 + rolling * 0.65;
+                return self.say(pack, "bounce", false);
+            }
+            self.stand_on(f, w);
+            self.turn = rolling;
+            return self.set(Doing::Roll);
+        }
+        self.stand_on(f, w);
+        self.vx = 0.0;
+        self.set(Doing::Land(if speed > 900.0 { 0.7 } else { 0.35 }));
+    }
+
+    fn stand_on(&mut self, f: Floor, w: &World) {
         self.ground = f.win;
         self.ground_rect = f.win.and_then(|id| w.win(id));
-        self.vx = 0.0;
         self.vy = 0.0;
         self.spin = false;
-        self.set(Doing::Land(if hard { 0.9 } else { 0.35 }));
-        if hard {
-            self.say(pack, "land", false);
+    }
+
+    fn roll(&mut self, dt: f64, w: &World) {
+        let slow = if w.bouncy { 260.0 } else { 480.0 } * w.scale * dt;
+        self.vx -= self.vx.signum() * slow.min(self.vx.abs());
+        if self.vx.abs() < 45.0 * w.scale {
+            self.vx = 0.0;
+            // Take the short way back to standing.
+            self.angle = (self.angle + 180.0).rem_euclid(360.0) - 180.0;
+            return self.set(Doing::GetUp);
+        }
+        self.angle += self.vx * dt / (w.size * 0.35) * 57.3;
+        let nx = self.x + self.vx * dt;
+        let ok = w.floors().iter().any(|f| f.win == self.ground && (f.y - self.y).abs() < 6.0 && nx >= f.l && nx <= f.r);
+        if ok {
+            self.x = nx;
+        } else if self.ground.is_some() || w.areas.iter().any(|a| a.has(nx, self.y - 2.0)) {
+            // Rolled right off the edge.
+            let (vx, turn) = (self.vx, self.vx / (w.size * 0.35) * 57.3);
+            self.x = nx;
+            self.start_fall(vx, 0.0, true);
+            self.turn = turn;
+        } else {
+            self.hit_wall(w);
         }
     }
 
+    fn start_hop(&mut self, w: &World) {
+        let Some(a) = w.nearest_area(self.x, self.y) else { return };
+        let pad = (w.size * 0.8).min((a.r - a.l) / 2.0);
+        let inside = (a.r - a.l) * 0.3 * self.rng.f64();
+        let x = if self.x < (a.l + a.r) / 2.0 { a.l + pad + inside } else { a.r - pad - inside };
+        self.hop = [(self.x, self.y), (x.clamp(a.l + pad, a.r - pad), a.t + (a.b - a.t) * 0.55)];
+        self.right = self.hop[1].0 > self.x;
+        self.ground = None;
+        self.ground_rect = None;
+        self.spin = false;
+        self.squash_v += 6.0;
+        self.set(Doing::Hop(0.0));
+    }
+
+    fn hop_along(&mut self, k: f64, w: &World) {
+        let [(x0, y0), (x1, y1)] = self.hop;
+        let k = k.min(1.0);
+        self.x = x0 + (x1 - x0) * k;
+        self.y = y0 + (y1 - y0) * k - 4.0 * k * (1.0 - k) * 240.0 * w.scale;
+        self.angle = 360.0 * k * (x1 - x0).signum();
+        self.doing = Doing::Hop(k);
+        if k >= 1.0 {
+            self.angle = 0.0;
+            self.start_fall((x1 - x0).signum() * 120.0 * w.scale, 0.0, false);
+        }
+    }
+
+    /// He hangs from the mouse by his hands and swings like a pendulum.
     fn dangle(&mut self, dt: f64, w: &World) {
         let Some(c) = w.cursor else { return };
+        let before = self.trail.last().copied();
         self.trail.push((self.now, c.0, c.1));
         let now = self.now;
         self.trail.retain(|p| now - p.0 < 0.09);
-        // Swing over to hang from the mouse instead of jumping there.
-        let k = 1.0 - (-dt * 22.0f64).exp();
-        self.x += (c.0 - self.x) * k;
-        self.y += (c.1 + w.size * 0.74 - self.y) * k;
+        let len = w.size * 0.47;
+        let speed = before.map_or(0.0, |b| (c.0 - b.1) / dt.max(0.004));
+        let push = ((speed - self.vx) / dt.max(0.004)).clamp(-26000.0 * w.scale, 26000.0 * w.scale);
+        self.vx = speed;
+        let mut a = self.angle.to_radians();
+        let mut left = dt;
+        while left > 0.0 {
+            let d = left.min(0.004);
+            let pull = push * a.cos() - GRAVITY * w.scale * a.sin();
+            self.swing_v = (self.swing_v + (pull / len - 1.6 * self.swing_v) * d).clamp(-24.0, 24.0);
+            a += self.swing_v * d;
+            left -= d;
+        }
+        self.angle = a.to_degrees();
+        // His feet are drawn below his middle, whichever way he is turned.
+        let to = (c.0 - len * a.sin(), c.1 + len * a.cos() + w.size * MIDDLE);
+        self.held_for += dt;
+        let k = if self.held_for > 0.2 { 1.0 } else { 1.0 - (-dt * 22.0).exp() };
+        self.x += (to.0 - self.x) * k;
+        self.y += (to.1 - self.y) * k;
     }
 
     fn chase(&mut self, left: f64, dt: f64, w: &World, pack: &Pack) {
@@ -952,7 +1207,7 @@ mod tests {
     fn falls_and_lands_on_the_floor() {
         let (w, p) = (world(), pack());
         let mut b = at(500.0, 200.0);
-        run(&mut b, &w, &p, 1.5);
+        run(&mut b, &w, &p, 7.0);
         assert_eq!(b.y, 1040.0);
         assert_eq!(b.ground, None);
     }
@@ -1020,7 +1275,77 @@ mod tests {
         assert!(b.anger > anger && b.spin);
         run(&mut b, &w, &p, 3.0);
         assert!(b.x > x + 200.0);
+        run(&mut b, &w, &p, 5.0);
         assert_eq!(b.y, 1040.0);
+        assert!(b.angle.abs() < 1.0 && b.squash.abs() < 0.01, "upright again");
+    }
+
+    #[test]
+    fn swings_when_shaken_and_hangs_straight_after() {
+        let (mut w, p) = (world(), pack());
+        let mut b = at(500.0, 700.0);
+        b.grab(&p);
+        let mut most = 0.0f64;
+        for i in 0..90 {
+            w.cursor = Some((500.0 + 120.0 * (i as f64 * 0.12).sin(), 500.0));
+            b.tick(1.0 / 60.0, &w, &p);
+            most = most.max(b.angle.abs());
+        }
+        assert!(most > 20.0, "{most}");
+        run(&mut b, &w, &p, 6.0);
+        assert!(b.angle.rem_euclid(360.0).min(360.0 - b.angle.rem_euclid(360.0)) < 3.0);
+        assert!((b.y - (500.0 + 128.0 * 0.74)).abs() < 2.0);
+    }
+
+    #[test]
+    fn bouncy_mode_bounces_longer() {
+        let time = |bouncy| {
+            let (mut w, p) = (world(), pack());
+            w.bouncy = bouncy;
+            let mut b = at(900.0, 300.0);
+            b.start_fall(700.0, 0.0, true);
+            (0..3000).take_while(|_| {
+                b.tick(1.0 / 60.0, &w, &p);
+                !matches!(b.doing, Doing::Pose(..))
+            }).count()
+        };
+        assert!(time(true) > time(false) + 60);
+        assert!(time(true) < 1500, "he does stop");
+    }
+
+    #[test]
+    fn jumps_to_the_free_monitor() {
+        let (mut w, p) = (world(), pack());
+        let mut b = at(500.0, 1040.0);
+        b.set(Doing::Pose("idle", 5.0));
+        w.areas = vec![Rect::new(1920.0, 0.0, 3840.0, 1040.0)];
+        b.tick(0.016, &w, &p);
+        assert!(matches!(b.doing, Doing::Hop(_)));
+        run(&mut b, &w, &p, 3.0);
+        assert!(b.x > 1920.0 && b.y == 1040.0);
+    }
+
+    #[test]
+    fn watches_games_but_gets_bored_and_plays() {
+        let (mut w, p) = (world(), pack());
+        w.game = Some(1500.0);
+        let mut b = at(500.0, 1040.0);
+        b.event(Event::Game("roblox"), &p);
+        let mut time = std::collections::HashMap::new();
+        for _ in 0..60 * 60 * 15 {
+            b.tick(1.0 / 60.0, &w, &p);
+            *time.entry(b.move_name).or_insert(0) += 1;
+        }
+        assert!(time["watch"] > 60 * 60 * 3, "{time:?}");
+        assert!(time.contains_key("game") || time.contains_key("juggle"), "{time:?}");
+    }
+
+    #[test]
+    fn tells_the_time() {
+        let mut b = at(500.0, 1040.0);
+        b.time_text = "3 PM".into();
+        b.event(Event::Hour, &pack());
+        assert!(b.bubble.unwrap().text.contains("3 PM"));
     }
 
     #[test]

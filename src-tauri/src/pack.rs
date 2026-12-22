@@ -9,7 +9,7 @@ static BUILT_IN: Dir = include_dir!("$CARGO_MANIFEST_DIR/../packs");
 const COMMON_LINES: &str = include_str!("lines.toml");
 
 /// Every move he knows. Only `idle` and `walk` are needed; the rest fall back.
-const MOVES: [(&str, &str); 16] = [
+const MOVES: [(&str, &str); 20] = [
     ("idle", "idle"),
     ("walk", "idle"),
     ("climb", "walk"),
@@ -26,6 +26,10 @@ const MOVES: [(&str, &str); 16] = [
     ("sit", "idle"),
     ("dance", "happy"),
     ("cover", "angry"),
+    ("watch", "sit"),
+    ("game", "sit"),
+    ("laptop", "sit"),
+    ("juggle", "happy"),
 ];
 
 const MAX_FRAMES: usize = 60;

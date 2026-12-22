@@ -1,4 +1,4 @@
-use super::{Battery, Eyes, Front};
+use super::{Battery, Clock, Eyes, Front, Seen};
 use crate::brain::{Rect, Win};
 use gtk::glib;
 use x11rb::{
@@ -65,7 +65,7 @@ impl Desktop {
 }
 
 impl Eyes for Desktop {
-    fn windows(&mut self) -> Vec<Win> {
+    fn windows(&mut self) -> Vec<Seen> {
         let desk = self.list(self.root, self.a._NET_CURRENT_DESKTOP).first().copied();
         let mut ids = self.list(self.root, self.a._NET_CLIENT_LIST_STACKING);
         ids.reverse();
@@ -78,8 +78,11 @@ impl Eyes for Desktop {
                     && !self.list(w, self.a._NET_WM_STATE).contains(&self.a._NET_WM_STATE_HIDDEN)
                     && (on.is_none() || on == desk || on == Some(u32::MAX))
             })
-            .filter_map(|w| Some(Win { id: w.into(), rect: self.rect(w)? }))
-            .filter(|w| w.rect.r - w.rect.l > 80.0 && w.rect.b - w.rect.t > 40.0)
+            .filter_map(|w| {
+                let full = self.list(w, self.a._NET_WM_STATE).contains(&self.a._NET_WM_STATE_FULLSCREEN);
+                Some(Seen { win: Win { id: w.into(), rect: self.rect(w)? }, full })
+            })
+            .filter(|s| s.win.rect.r - s.win.rect.l > 80.0 && s.win.rect.b - s.win.rect.t > 40.0)
             .collect()
     }
 
@@ -103,6 +106,7 @@ impl Eyes for Desktop {
         Front {
             app: class.trim_end_matches('\0').rsplit('\0').next().unwrap_or_default().to_string(),
             fullscreen: self.list(w, self.a._NET_WM_STATE).contains(&self.a._NET_WM_STATE_FULLSCREEN),
+            rect: self.rect(w),
         }
     }
 
@@ -122,7 +126,28 @@ impl Eyes for Desktop {
         })
     }
 
-    fn hour(&mut self) -> u32 {
-        glib::DateTime::now_local().map_or(12, |t| t.hour() as u32)
+    fn clock(&mut self) -> Clock {
+        glib::DateTime::now_local().map_or(Clock { hour: 12, minute: 30, month: 6, day: 15 }, |t| Clock {
+            hour: t.hour() as u32,
+            minute: t.minute() as u32,
+            month: t.month() as u32,
+            day: t.day_of_month() as u32,
+        })
+    }
+
+    fn cpu(&mut self, wanted: fn(&str) -> bool) -> Vec<(u32, f64)> {
+        let one = |e: std::fs::DirEntry| {
+            let pid: u32 = e.file_name().to_str()?.parse().ok()?;
+            let stat = std::fs::read_to_string(e.path().join("stat")).ok()?;
+            // Looks like: 123 (name) S 1 2 3 ... The name may have spaces in it.
+            let (head, rest) = stat.rsplit_once(')')?;
+            if !wanted(&head.split_once('(')?.1.to_lowercase()) {
+                return None;
+            }
+            let mut nums = rest.split_whitespace().skip(11);
+            let ticks = nums.next()?.parse::<f64>().ok()? + nums.next()?.parse::<f64>().ok()?;
+            Some((pid, ticks / 100.0))
+        };
+        std::fs::read_dir("/proc").into_iter().flatten().flatten().filter_map(one).collect()
     }
 }

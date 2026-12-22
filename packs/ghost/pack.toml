@@ -69,6 +69,22 @@ fps = 9
 frames = 4
 fps = 8
 
+[moves.watch]
+frames = 12
+fps = 6
+
+[moves.game]
+frames = 8
+fps = 10
+
+[moves.laptop]
+frames = 8
+fps = 8
+
+[moves.juggle]
+frames = 12
+fps = 14
+
 [says]
 hello = ["Boo. Whatever.", "I died for this?"]
 idle = ["I'd haunt you, but it's a lot of work.", "Oooo. Scary. Yawn."]

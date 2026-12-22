@@ -1,14 +1,14 @@
 html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; user-select: none; -webkit-user-select: none; }
-#him { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); cursor: grab; touch-action: none; }
+#him { position: absolute; left: 50%; bottom: var(--under, 0px); transform: translateX(-50%); cursor: grab; touch-action: none; }
 #him.held { cursor: grabbing; }
 #say {
-  position: absolute; left: calc(50% + var(--dx, 0px)); bottom: calc(var(--body, 128px) - 4px); transform: translateX(-50%);
+  position: absolute; left: calc(50% + var(--dx, 0px)); bottom: calc(var(--body, 128px) + var(--under, 0px) - 4px); transform: translateX(-50%);
   box-sizing: border-box; width: max-content; max-width: 224px; padding: 7px 12px;
   font: 600 13px/1.3 "Segoe UI", "Noto Sans", Ubuntu, sans-serif; text-align: center; overflow-wrap: anywhere;
   color: #26222e; background: #fffdf6; border: 2px solid #26222e; border-radius: 13px; pointer-events: none;
 }
 /* The little tail always points at him, even when the bubble slides sideways. */
 #say::after {
-  content: ""; position: absolute; left: calc(50% - var(--dx, 0px)); bottom: -7px; width: 9px; height: 9px;
+  content: ""; position: absolute; left: clamp(16px, calc(50% - var(--dx, 0px)), calc(100% - 16px)); bottom: -7px; width: 9px; height: 9px;
   background: inherit; border: solid #26222e; border-width: 0 2px 2px 0; transform: translateX(-50%) rotate(45deg);
 }

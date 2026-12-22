@@ -1,10 +1,11 @@
 //! The few things he needs from the computer itself. Each system has its own file.
 //!
 //! What he looks at: where windows are, where the mouse is, the name of the app in
-//! front, and how long ago any key or button was used. He never reads window titles,
-//! what is on the screen, or which keys are pressed.
+//! front, how long ago any key or button was used, and how hard AI programs work. He
+//! never reads window titles, notifications, what is on the screen, or which keys are
+//! pressed.
 
-use crate::brain::Win;
+use crate::brain::{Rect, Win};
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -20,6 +21,23 @@ pub struct Front {
     /// Program name in small letters, without ".exe".
     pub app: String,
     pub fullscreen: bool,
+    pub rect: Option<Rect>,
+}
+
+/// A window he can see.
+#[derive(Clone, Copy, Debug)]
+pub struct Seen {
+    pub win: Win,
+    /// It fills a whole monitor, like a game does.
+    pub full: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Clock {
+    pub hour: u32,
+    pub minute: u32,
+    pub month: u32,
+    pub day: u32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -30,13 +48,15 @@ pub struct Battery {
 
 pub trait Eyes {
     /// Open windows, the front one first.
-    fn windows(&mut self) -> Vec<Win>;
+    fn windows(&mut self) -> Vec<Seen>;
     fn cursor(&mut self) -> Option<((f64, f64), bool)>;
     fn move_cursor(&mut self, x: f64, y: f64);
     fn front(&mut self) -> Front;
     /// Milliseconds since any key or mouse use.
     fn idle_ms(&mut self) -> Option<u64>;
     fn battery(&mut self) -> Option<Battery>;
-    /// Local hour, 0 to 23.
-    fn hour(&mut self) -> u32;
+    /// Local time.
+    fn clock(&mut self) -> Clock;
+    /// Seconds of processor time used by each program that `wanted` says yes to.
+    fn cpu(&mut self, wanted: fn(&str) -> bool) -> Vec<(u32, f64)>;
 }

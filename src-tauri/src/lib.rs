@@ -6,7 +6,7 @@ mod settings;
 
 use brain::{Brain, Event, Rect, World};
 use pack::Pack;
-use platform::{Desktop, Eyes, Front};
+use platform::{Desktop, Eyes, Front, Seen};
 use react::Senses;
 use settings::Settings;
 use std::{
@@ -25,6 +25,8 @@ use tauri_plugin_autostart::ManagerExt;
 const BODY: f64 = 128.0;
 const WIN_W: f64 = 300.0;
 const TALK_H: f64 = 92.0;
+/// Room under his feet, so nothing is cut off while he spins.
+const UNDER: f64 = 0.2;
 
 struct Inner {
     brain: Brain,
@@ -35,6 +37,8 @@ struct Inner {
     behave: bool,
     /// The page that draws him has loaded.
     ready: bool,
+    /// What an AI told us with `--ai`, waiting to be used.
+    ai_news: Vec<String>,
     world: World,
 }
 
@@ -59,6 +63,9 @@ impl Grumble {
 struct Look {
     no: u32,
     body: f64,
+    feet: f64,
+    under: f64,
+    middle: f64,
     moves: Vec<(String, usize)>,
 }
 
@@ -66,6 +73,9 @@ fn look(i: &Inner) -> Look {
     Look {
         no: i.pack_no,
         body: BODY * i.settings.zoom(),
+        feet: i.pack.feet(),
+        under: UNDER,
+        middle: brain::MIDDLE,
         moves: i.pack.moves().map(|(k, m)| (k.clone(), m.frames)).collect(),
     }
 }
@@ -122,7 +132,9 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         menu.append(&check("steal", "Steal the mouse", s.steal_mouse)?)?;
     }
     menu.append(&check("react", "React to what I do", s.react)?)?;
-    menu.append(&check("fullscreen", "Hide in fullscreen games", s.hide_in_fullscreen)?)?;
+    menu.append(&check("ai", "Watch my AI", s.watch_ai)?)?;
+    menu.append(&check("bouncy", "Extra bouncy", s.bouncy)?)?;
+    menu.append(&check("fullscreen", "Stay out of fullscreen games", s.hide_in_fullscreen)?)?;
     menu.append(&check("autostart", "Start with the PC", app.autolaunch().is_enabled().unwrap_or(false))?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     menu.append(&MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?)?;
@@ -157,6 +169,8 @@ fn on_menu(app: &AppHandle, id: &str) {
                 }
                 "steal" => i.settings.steal_mouse = !i.settings.steal_mouse,
                 "react" => i.settings.react = !i.settings.react,
+                "ai" => i.settings.watch_ai = !i.settings.watch_ai,
+                "bouncy" => i.settings.bouncy = !i.settings.bouncy,
                 "fullscreen" => i.settings.hide_in_fullscreen = !i.settings.hide_in_fullscreen,
                 _ => {
                     if let Some(size) = id.strip_prefix("size:") {
@@ -194,6 +208,44 @@ impl ClickThrough {
     }
 }
 
+/// One monitor, without its taskbar.
+struct Monitor {
+    area: Rect,
+    scale: f64,
+}
+impl Monitor {
+    /// Is the front window here a fullscreen one?
+    fn is_taken(&self, seen: &[Seen]) -> bool {
+        let (x, y) = ((self.area.l + self.area.r) / 2.0, (self.area.t + self.area.b) / 2.0);
+        seen.iter().find(|s| s.win.rect.has(x, y)).is_some_and(|s| s.full)
+    }
+}
+
+/// On Wayland we cannot see the mouse until it is on him, so `ClickThrough` cannot
+/// work. Instead, only the part of the window with his body takes clicks.
+fn only_body_clicks(win: &WebviewWindow, body: f64) {
+    #[cfg(target_os = "linux")]
+    {
+        use gtk::prelude::*;
+        let w = win.clone();
+        let _ = win.run_on_main_thread(move || {
+            if let Ok(g) = w.gtk_window() {
+                let left = (WIN_W.max(body) - body * 0.6) / 2.0;
+                let r = gtk::cairo::RectangleInt::new(left as i32, (TALK_H + body * 0.15) as i32, (body * 0.6) as i32, (body * 0.8) as i32);
+                g.input_shape_combine_region(Some(&gtk::cairo::Region::create_rectangle(&r)));
+            }
+        });
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = (win, body);
+}
+
+/// Finds the word after `--ai` in the start command.
+fn ai_word(args: &[String]) -> Option<String> {
+    let at = args.iter().position(|a| a == "--ai")?;
+    Some(args.get(at + 1).cloned().unwrap_or_default())
+}
+
 fn live(app: AppHandle, g: Grumble, win: WebviewWindow) {
     let Some(mut eyes) = Desktop::new() else {
         eprintln!("Grumble cannot see this desktop. On Linux he needs X11 or XWayland.");
@@ -212,6 +264,13 @@ fn live(app: AppHandle, g: Grumble, win: WebviewWindow) {
     let mut old_say: Option<(String, i32)> = None;
     let mut old_cursor = (0.0, 0.0);
     let mut loose = 0.0;
+    let mut t_ai = 0.0f64;
+    let mut t_shape = 0.0f64;
+    let mut settle = 0.0f64;
+    let mut monitors: Vec<Monitor> = Vec::new();
+    let mut seen: Vec<Seen> = Vec::new();
+    let mut game: Option<f64> = None;
+    let mut old_shape = (0, 100, 100);
 
     // Wait for the page, so his first words are not lost.
     let born = Instant::now();
@@ -224,6 +283,7 @@ fn live(app: AppHandle, g: Grumble, win: WebviewWindow) {
         last = Instant::now();
         t_wins -= dt;
         t_slow -= dt;
+        t_ai -= dt;
 
         // Things that change slowly.
         let slow = t_slow <= 0.0;
@@ -231,39 +291,51 @@ fn live(app: AppHandle, g: Grumble, win: WebviewWindow) {
             t_slow = 1.0;
             front = eyes.front();
         }
-        let areas: Option<Vec<(Rect, f64)>> = slow.then(|| {
+        if slow {
             let main = app.primary_monitor().ok().flatten().map(|m| *m.position());
             let mut v: Vec<_> = app.available_monitors().unwrap_or_default();
             v.sort_by_key(|m| Some(*m.position()) != main);
-            v.iter()
+            monitors = v
+                .iter()
                 .map(|m| {
                     let a = m.work_area();
                     let (x, y) = (f64::from(a.position.x), f64::from(a.position.y));
-                    (Rect::new(x, y, x + f64::from(a.size.width), y + f64::from(a.size.height)), m.scale_factor())
+                    Monitor {
+                        area: Rect::new(x, y, x + f64::from(a.size.width), y + f64::from(a.size.height)),
+                        scale: m.scale_factor(),
+                    }
                 })
-                .collect()
-        });
+                .collect();
+        }
+        if t_wins <= 0.0 {
+            seen = eyes.windows();
+            // Look more often while he stands on a window, so he can ride along.
+            t_wins = if g.lock().brain.on_window() { 0.0 } else { 0.2 };
+        }
+        if monitors.is_empty() {
+            std::thread::sleep(Duration::from_millis(200));
+            continue;
+        }
         let cursor = eyes.cursor();
 
         let mut guard = g.lock();
         let i = &mut *guard;
-        if let Some(areas) = areas.filter(|a| !a.is_empty()) {
-            // Use the scale of the monitor he is on.
-            let here = areas.iter().find(|(r, _)| r.has(i.brain.x, i.brain.y - 1.0)).unwrap_or(&areas[0]);
-            i.world.scale = here.1;
-            i.world.areas = areas.iter().map(|a| a.0).collect();
-        }
-        if i.world.areas.is_empty() {
-            drop(guard);
-            std::thread::sleep(Duration::from_millis(200));
-            continue;
-        }
+        // Use the scale of the monitor he is on.
+        let here = monitors.iter().find(|m| m.area.has(i.brain.x, i.brain.y - 1.0)).unwrap_or(&monitors[0]);
+        i.world.scale = here.scale;
+        // Leave monitors with a fullscreen game alone, if he is asked to.
+        let taken = |m: &Monitor| i.settings.hide_in_fullscreen && m.is_taken(&seen);
+        let free: Vec<Rect> = monitors.iter().filter(|m| !taken(m)).map(|m| m.area).collect();
         let zoom = i.settings.zoom();
         i.world.size = BODY * zoom * i.world.scale;
         i.world.can_climb = !g.wayland;
         i.world.can_steal = !g.wayland && i.settings.steal_mouse;
 
-        let hide = i.behave || (i.settings.hide_in_fullscreen && front.fullscreen);
+        // With no free monitor left, he hides.
+        let hide = i.behave || free.is_empty();
+        if !free.is_empty() {
+            i.world.areas = free;
+        }
         if hide {
             // Finish being held first, so he never gets stuck to the mouse.
             i.brain.drop(&i.world, &i.pack);
@@ -277,11 +349,19 @@ fn live(app: AppHandle, g: Grumble, win: WebviewWindow) {
             continue;
         }
 
-        if t_wins <= 0.0 && !g.wayland {
-            i.world.wins = eyes.windows();
-            // Look more often while he stands on a window, so he can ride along.
-            t_wins = if i.brain.on_window() { 0.0 } else { 0.2 };
+        i.world.wins = seen.iter().map(|s| s.win).collect();
+        i.world.bouncy = i.settings.bouncy;
+        // Where is the game? A fullscreen one stays on, even when another app is in front.
+        if !i.settings.react {
+            game = None;
+        } else if slow {
+            if react::is_game(&front) {
+                game = front.rect.map(|r| (r.l + r.r) / 2.0);
+            } else if !monitors.iter().any(|m| m.is_taken(&seen) && game.is_some_and(|x| x >= m.area.l && x < m.area.r)) {
+                game = None;
+            }
         }
+        i.world.game = game;
         i.world.cursor = cursor.map(|c| c.0);
         i.world.mouse_down = cursor.is_some_and(|c| c.1);
         if !started {
@@ -298,8 +378,24 @@ fn live(app: AppHandle, g: Grumble, win: WebviewWindow) {
         let at = i.world.cursor.unwrap_or_default();
         let mouse_used = at != old_cursor || i.world.mouse_down || i.brain.push_cursor.is_some();
         old_cursor = at;
-        let quick = senses.quick(dt, eyes.idle_ms(), mouse_used);
-        let slow_event = if slow { senses.slow(&front, eyes.battery(), eyes.hour(), i.world.wins.len()) } else { None };
+        let idle = eyes.idle_ms();
+        let quick = senses.quick(dt, idle, mouse_used);
+        let clock = eyes.clock();
+        i.brain.time_text = react::say_time(clock);
+        let news = std::mem::take(&mut i.ai_news);
+        if i.settings.watch_ai {
+            let mut ai: Vec<Event> = news.iter().filter_map(|n| senses.ai.tell(n)).collect();
+            if t_ai <= 0.0 {
+                let touching = react::watch_ai(&front.app) && idle.is_some_and(|ms| ms < 2500);
+                ai.extend(senses.ai.look(2.0 - t_ai, &eyes.cpu(react::watch_ai), touching));
+                t_ai = 2.0;
+            }
+            for e in ai {
+                i.brain.event(e, &i.pack);
+            }
+        }
+        i.world.ai_busy = i.settings.watch_ai && senses.ai.busy;
+        let slow_event = if slow { senses.slow(&front, eyes.battery(), clock, i.world.wins.len()) } else { None };
         if i.settings.react {
             for e in quick.into_iter().chain(slow_event) {
                 i.brain.event(e, &i.pack);
@@ -326,11 +422,15 @@ fn live(app: AppHandle, g: Grumble, win: WebviewWindow) {
         let on_him = i.brain.is_held()
             || g.wayland
             || i.world.cursor.is_some_and(|c| {
+                if i.brain.turned() {
+                    // Good enough while he spins: a circle around his middle.
+                    return (c.0 - i.brain.x).hypot(c.1 - i.brain.y + size * brain::MIDDLE) < size * 0.36;
+                }
                 let u = (c.0 - left) / size;
                 i.pack.solid(&name, n, if i.brain.right { u } else { 1.0 - u }, (c.1 - top) / size)
             });
         let win_w = WIN_W.max(BODY * zoom) * s;
-        let win_size = (win_w.round() as u32, ((BODY * zoom + TALK_H) * s).round() as u32);
+        let win_size = (win_w.round() as u32, ((BODY * zoom * (1.0 + UNDER) + TALK_H) * s).round() as u32);
         let pos = ((i.brain.x - win_w / 2.0).round() as i32, (top - TALK_H * s).round() as i32);
         let say = i.brain.bubble.as_ref().map(|b| {
             // Slide the bubble sideways if it would leave the screen.
@@ -340,14 +440,19 @@ fn live(app: AppHandle, g: Grumble, win: WebviewWindow) {
             (b.text.clone(), ((x - i.brain.x) / s).round() as i32)
         });
         let frame = (name, n, i.brain.right, i.pack_no);
+        let (angle, wide, tall) = i.brain.shape();
+        let shape = (angle.round() as i32, (wide * 100.0).round() as i32, (tall * 100.0).round() as i32);
         let wait = i.brain.next_tick_ms();
         drop(guard);
 
         if win_size != old_size {
             old_size = win_size;
+            t_shape = 0.0;
             let _ = win.set_size(PhysicalSize::new(win_size.0, win_size.1));
         }
-        if pos != old_pos {
+        // Linux may put a window somewhere else when it shows up, so insist for a moment.
+        settle -= dt;
+        if pos != old_pos || settle > 0.0 {
             old_pos = pos;
             let _ = win.set_position(PhysicalPosition::new(pos.0, pos.1));
         }
@@ -355,16 +460,25 @@ fn live(app: AppHandle, g: Grumble, win: WebviewWindow) {
             let _ = win.emit("frame", (&frame.0, frame.1, frame.2));
             old_frame = frame;
         }
+        if shape != old_shape {
+            old_shape = shape;
+            let _ = win.emit("shape", shape);
+        }
         if say != old_say {
             let _ = win.emit("say", &say);
             old_say = say;
         }
         if !shown {
             shown = true;
+            settle = 0.7;
             let _ = win.show();
             through = ClickThrough(None);
         }
         through.set(&win, !on_him);
+        if g.wayland && t_shape <= 0.0 {
+            t_shape = f64::MAX;
+            only_body_clicks(&win, BODY * zoom);
+        }
         std::thread::sleep(Duration::from_millis(wait).saturating_sub(last.elapsed()));
     }
 }
@@ -387,8 +501,10 @@ pub fn run() {
     let wayland = prepare_linux();
     tauri::Builder::default()
         // Starting him twice wakes him up if he was told to behave.
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if app.state::<Grumble>().lock().behave {
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if let Some(word) = ai_word(&args) {
+                app.state::<Grumble>().lock().ai_news.push(word);
+            } else if app.state::<Grumble>().lock().behave {
                 on_menu(app, "behave");
             }
         }))
@@ -411,6 +527,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![ready, grab, drop_him, open_menu])
         .on_menu_event(|app, e| on_menu(app, e.id().as_ref()))
         .setup(move |app| {
+            // `grumble --ai done` only passes on news. It never starts him.
+            if ai_word(&std::env::args().collect::<Vec<_>>()).is_some() {
+                std::process::exit(0);
+            }
             let dir = app.path().app_config_dir()?;
             let mut settings = Settings::load(&dir);
             let pack = pack::load(&settings.pack, &dir.join("packs")).or_else(|why| {
@@ -426,6 +546,7 @@ pub fn run() {
                     settings,
                     behave: false,
                     ready: false,
+                    ai_news: Vec::new(),
                     world: World::default(),
                 })),
                 dir,
@@ -435,7 +556,7 @@ pub fn run() {
 
             let win = WebviewWindowBuilder::new(app, "gremlin", WebviewUrl::App("index.html".into()))
                 .title("Grumble")
-                .inner_size(WIN_W, BODY + TALK_H)
+                .inner_size(WIN_W, BODY * (1.0 + UNDER) + TALK_H)
                 .transparent(true)
                 .decorations(false)
                 .shadow(false)

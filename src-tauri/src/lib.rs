@@ -306,6 +306,12 @@ fn live(app: AppHandle, g: Grumble, win: WebviewWindow) {
                     }
                 })
                 .collect();
+            // For testing without a second monitor: act as if there is one on the right.
+            #[cfg(debug_assertions)]
+            if std::env::var_os("GRUMBLE_TWO_SCREENS").is_some() && monitors.len() == 1 {
+                let (a, scale) = (monitors[0].area, monitors[0].scale);
+                monitors.push(Monitor { area: Rect::new(a.r, a.t, a.r + (a.r - a.l), a.b), scale });
+            }
         }
         if t_wins <= 0.0 {
             seen = eyes.windows();

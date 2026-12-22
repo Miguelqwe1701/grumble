@@ -1,0 +1,209 @@
+# ============================================================
+#  TEMPLATE GUY
+#  This file tells Grumble's app about your gremlin.
+#
+#  Every line that starts with # is a comment.
+#  Comments are notes for you. The app skips them, so you can
+#  change them, delete them, or write your own.
+# ============================================================
+
+# His name. This is what you see in the menu.
+name = "Template Guy"
+
+# Who made him. That's you! Put your name here.
+author = "You"
+
+# Every picture is this many pixels wide AND tall.
+# All pictures need the same size. 256 is best.
+size = 256
+
+# How far down his feet are, in pixels from the top.
+# If he floats above windows, make this number smaller.
+# If he sinks into them, make it bigger.
+feet = 238
+
+# Where his hands touch the wall when he climbs, in pixels from the left.
+wall = 190
+
+# Where the snack goes when he eats: [from the left, from the top].
+hand = [156, 142]
+
+# The snack he loves the most.
+# Pick one: "cookie", "pizza", "noodles", "strawberry" or "broccoli"
+favorite = "cookie"
+
+
+# ============================================================
+#  MOVES
+#
+#  Each move has pictures with its name and a number:
+#  walk_1.png, walk_2.png, walk_3.png...
+#
+#  frames = how many pictures the move has (1 to 60)
+#  fps    = how many pictures he shows each second.
+#           A bigger number is faster.
+#  loop   = false means: play it once, then stop on the last one.
+#           Leave it out, and the move starts over again.
+#
+#  Want fewer pictures? Delete some, then change "frames".
+#  Always draw him looking RIGHT. The app flips him for left.
+# ============================================================
+
+# Standing around. He does this the most, so make it a nice one!
+# He NEEDS this one.
+[moves.idle]
+frames = 8
+fps = 6
+
+# Walking. He NEEDS this one too.
+# All the other moves below can be deleted. Then he uses the closest one he has.
+[moves.walk]
+frames = 8
+fps = 12
+
+# Climbing up the side of a window or the screen.
+# His hands touch the wall. That is the "wall" number at the top.
+[moves.climb]
+frames = 8
+fps = 10
+
+# Sleeping on the floor.
+[moves.nap]
+frames = 8
+fps = 4
+
+# Falling down.
+[moves.fall]
+frames = 4
+fps = 12
+
+# Flying after you throw him. Draw him standing straight up, the app does the spinning.
+[moves.tumble]
+frames = 8
+fps = 16
+
+# Hitting the floor after a fall. It plays once and stops on the last picture.
+[moves.land]
+frames = 4
+fps = 8
+loop = false
+
+# You are holding him with the mouse. He hangs from his hands.
+[moves.held]
+frames = 6
+fps = 8
+
+# Running with his hands up. For stealing the mouse, dragging windows and running to snacks.
+[moves.steal]
+frames = 8
+fps = 16
+
+# Nothing to do.
+[moves.bored]
+frames = 8
+fps = 5
+
+# Almost asleep.
+[moves.sleepy]
+frames = 8
+fps = 4
+
+# He is mad at you.
+[moves.angry]
+frames = 6
+fps = 12
+
+# Jumping around because he is happy.
+[moves.happy]
+frames = 8
+fps = 12
+
+# Sitting down.
+[moves.sit]
+frames = 8
+fps = 5
+
+# Dancing, like when music is on.
+[moves.dance]
+frames = 8
+fps = 9
+
+# Covering his ears, like when you type really fast.
+[moves.cover]
+frames = 4
+fps = 8
+
+# Watching you play a game. This one has popcorn.
+[moves.watch]
+frames = 12
+fps = 6
+
+# Playing his own game.
+[moves.game]
+frames = 8
+fps = 10
+
+# Working on his laptop.
+[moves.laptop]
+frames = 8
+fps = 8
+
+# Juggling.
+[moves.juggle]
+frames = 12
+fps = 14
+
+# Eating. Leave his hand EMPTY. The app puts the snack there (the "hand" numbers at the top).
+[moves.eat]
+frames = 6
+fps = 7
+
+
+# ============================================================
+#  THINGS HE SAYS
+#
+#  Put each line in "quotes", with a comma between them.
+#  He picks one by himself. Short ones look best.
+#  If you delete a line here, he uses his normal words.
+#
+#  {time} turns into the real time, like 3 PM.
+#  {meals} is how often you fed him, {pets} how often you petted
+#  him, {throws} how often you threw him, and {days} is for how
+#  many days he knows you.
+# ============================================================
+[says]
+
+# When he shows up
+hello = ["Hi! I'm a template.", "Draw me a face!"]
+
+# When you come back, and he already likes you
+hello_friend = ["You're back! Did you draw something?"]
+
+# When he is just standing around
+idle = ["I feel so plain.", "Blue is left. Orange is right."]
+
+# When you grab him
+held = ["Hey! I'm not finished yet!"]
+
+# When you throw him
+thrown = ["My pixels!"]
+
+# When you rub the mouse on him
+pet = ["Aww. That's {pets} times now.", "Hehe."]
+
+# When he steals your mouse
+steal = ["I need this to draw!"]
+
+# When he drags a window
+drag = ["This goes over there."]
+
+# When he is hungry, when he eats, and when it's his favorite
+hungry = ["Can you draw me a sandwich?"]
+yum = ["Nom nom."]
+favorite = ["My favorite!!"]
+
+# When he tells you the time
+time = ["It's {time}. Time to draw!"]
+
+# There are many more. The full list is here:
+# https://github.com/Miguelqwe1701/grumble/blob/main/docs/make-a-pack.md

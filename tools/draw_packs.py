@@ -1,6 +1,6 @@
 """Draws the Grumble sprite packs. Usage: python3 draw.py OUT_DIR"""
-import math, sys, os
-from PIL import Image, ImageDraw, ImageFilter, ImageChops
+import math, sys, os, tempfile, tomllib, zipfile
+from PIL import Image, ImageDraw, ImageFilter, ImageChops, ImageFont
 S=8; N=128; OUT=256           # draw at 1024, save at 256
 GX,GY=64,84                   # body centre when standing; ground is y=118
 INK=(38,34,46,255); TAU=math.tau
@@ -79,7 +79,7 @@ def _pose(a,i,n):
     return p
 
 # Where the eating hand goes for each pack (from the shoulder, in arm lengths), and where that is in the picture.
-EAT={'stickman':((.64,-.36),(16,-34)),'migood':((.3,-.3),(14,-13)),'grumble':((-.05,.23),(16,2)),'toast':((-.5,.7),(14,11)),'ghost':((-.12,.4),(15,-2))}
+EAT={'stickman':((.64,-.36),(16,-34)),'migood':((.3,-.3),(14,-13)),'template':((.3,-.3),(14,-13)),'grumble':((-.05,.23),(16,2)),'toast':((-.5,.7),(14,11)),'ghost':((-.12,.4),(15,-2))}
 FAVORITE={'grumble':'cookie','migood':'pizza','stickman':'strawberry','toast':'noodles','ghost':'broccoli'}
 
 class Cv:
@@ -321,7 +321,31 @@ def ghost(v,p):
     arm(p['hr'],1)
     if p.get('cover'): arm(p['hl'],-1)
 
+def dummy(v,p):
+    # The template guy. His left side is blue and his right side is orange, so you can always tell them apart.
+    G=(222,226,234,255) if not p.get('red') else (248,176,160,255); D=(178,186,202,255) if not p.get('red') else (222,128,112,255); BLUE=(104,160,236,255); ORG=(248,164,84,255)
+    O=1.6; l=p['lean']; k=1+p['sq']; lie=p['lie']; rig(v,p,14); g=34-(p['y'] if p['wide'] else 0); fr=p['front']; sit=p.get('sit')
+    if lie: v.f=lambda q:q
+    def leg(f,sd):
+        a=(sd*4.5,12*k); q=(sd*7+13+p['swing']*sd,17.5) if sit else (a[0]+f[0]*22,g-3-f[1]*20)
+        P=limb(a,q,21,(1 if sd<0 else -1) if fr else -1); col=ORG if sd>0 else BLUE; v.line(P,7.4,col,O); v.ell(P[-1][0]+2.2,P[-1][1]+.6,5.6,3.4,col,O)
+    def arm(h,sd):
+        a=(sd*8+l*.5,-6*k); P=limb(a,(a[0]+h[0]*18,a[1]+h[1]*18),18,arm_b(sd,h,fr)); col=ORG if sd>0 else BLUE; v.line(P,5.8,col,O); v.ell(*P[-1],3.9,3.9,col,O)
+    def head(x,y):
+        H=[(x+21*c(q*TAU/60),y+20*s(q*TAU/60)) for q in range(60)]; v.poly(H,G,O); v.shade(H,D,3,-2.6); face(v,dict(p),x+2.5,y+2,7.4,INK,0)
+    if lie:
+        b=p['sq']*30; v.line([(66,111),(92,112)],8,ORG,O); v.ell(94,112,5,4,ORG,O); v.ell(58,108-b*.4,14,9+b*.4,G,O); head(36,93); v.line([(58,108),(68,112)],5.4,ORG,O); return
+    leg(p['fl'],-1)
+    if not p.get('cover'): arm(p['hl'],-1)
+    B=[(-8.5+l*.5,-9*k),(8.5+l*.5,-9*k),(10,16*k),(-10,16*k)]; v.poly(B,G,O); v.shade(B,D,3,-1); leg(p['fr'],1)
+    up=p['hr'][1]<0 and not p.get('eat')
+    if up: arm(p['hr'],1)
+    head(l*1.3,-27*k)
+    if not up or p.get('cover'): arm(p['hr'],1)
+    if p.get('cover'): arm(p['hl'],-1)
+
 PACKS={'grumble':(gremlin,'Grumble',1),'migood':(migood,'Migood',0),'stickman':(stick,'Sticky',0),'toast':(toast,'Burnt Toast',1),'ghost':(ghost,'Wisp',1)}
+TEMPLATE={'template':(dummy,'Template Guy',0)}
 
 def extras(v,p,g):
     v.f=lambda q:q
@@ -361,7 +385,7 @@ def extras(v,p,g):
 def frame(kind,a,i):
     p=pose(a,i,ANIMS[a][0]); v=Cv()
     if a=='eat': p['hr']=EAT[kind][0]
-    fn,_,g=PACKS[kind]; fn(v,p); extras(v,p,g)
+    fn,_,g=(PACKS|TEMPLATE)[kind]; fn(v,p); extras(v,p,g)
     im=v.im.resize((OUT,OUT),Image.LANCZOS)
     al=im.getchannel('A').filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.GaussianBlur(.7))   # light edge, so he shows on dark screens
     h=Image.new('RGBA',im.size,(255,255,255,0)); h.putalpha(al); h.alpha_composite(im)
@@ -401,6 +425,30 @@ def snack(food,bites):
     al=im.getchannel('A').filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.GaussianBlur(.7)); h=Image.new('RGBA',im.size,(255,255,255,0)); h.putalpha(al); h.alpha_composite(im); return h
 FOODS=['cookie','pizza','noodles','strawberry','broccoli']
 
+def guide(where):
+    """One picture with every move, its name, and the lines that matter."""
+    font=ImageFont.load_default(26); small=ImageFont.load_default(17); W,H=270,320; g=Image.new('RGB',(W*7,H*3+70),(250,248,240)); d=ImageDraw.Draw(g)
+    d.text((14,16),'Template Guy: every move he can do',INK,font)
+    d.text((620,22),'red line = feet (238 down)     blue line = wall (190 across)     he always faces RIGHT     blue = left side, orange = right side',(90,86,100),small)
+    for j,(a,(n,_,_)) in enumerate(ANIMS.items()):
+        x,y=j%7*W+7,j//7*H+66; d.rectangle([x,y,x+255,y+255],fill=(255,255,255),outline=(200,196,188))
+        if a=='climb': d.line([(x+190,y),(x+190,y+255)],(70,120,220),2)
+        im=Image.open(f'{where}/{a}_{n//3+1}.png').convert('RGBA'); g.paste(im,(x,y),im); d.line([(x,y+238),(x+255,y+238)],(222,70,62),2)
+        d.text((x+4,y+258),a,INK,font); d.text((x+4,y+288),f'{n} pictures',(120,116,130),small)
+    g.quantize(128).save(f'{where}/GUIDE.png')
+
+def template(pool,root):
+    """docs/template-guy.zip: a plain guy to draw over, with a settings file full of comments."""
+    here=os.path.join(root,'tools','template'); info=tomllib.load(open(f'{here}/pack.toml','rb'))
+    assert {a:(m['frames'],m['fps'],m.get('loop',True)) for a,m in info['moves'].items()}=={a:(n,f,bool(lp)) for a,(n,f,lp) in ANIMS.items()}, 'tools/template/pack.toml does not match the pictures'
+    with tempfile.TemporaryDirectory() as tmp:
+        d=f'{tmp}/template'; os.makedirs(d); pool.map(one,[('template',a,tmp) for a in ANIMS]); guide(d)
+        with zipfile.ZipFile(os.path.join(root,'docs','template-guy.zip'),'w',zipfile.ZIP_DEFLATED) as z:
+            for src in sorted(os.listdir(here)): put(z,src,open(f'{here}/{src}','rb').read())
+            for src in sorted(os.listdir(d)): put(z,src,open(f'{d}/{src}','rb').read())
+def put(z,name,data):         # no folder inside: Windows makes one when you extract it. A fixed date, so the zip only changes when something in it does
+    i=zipfile.ZipInfo(name,(2026,1,1,0,0,0)); i.compress_type=zipfile.ZIP_DEFLATED; i.external_attr=0o644<<16; z.writestr(i,data)
+
 def one(job):
     kind,a,out=job
     for i in range(ANIMS[a][0]): frame(kind,a,i).save(f'{out}/{kind}/{a}_{i+1}.png')
@@ -418,4 +466,4 @@ if __name__=='__main__':
         says=os.path.join(d,'says.toml')      # hand-written lines live next to the pictures
         if os.path.exists(says): T.append(open(says).read())
         open(f'{d}/pack.toml','w').write('\n'.join(T))
-    with Pool() as pool: pool.map(one,[(k,a,out) for k in PACKS for a in ANIMS])
+    with Pool() as pool: pool.map(one,[(k,a,out) for k in PACKS for a in ANIMS]); template(pool,os.path.join(out,'..'))

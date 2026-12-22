@@ -1,0 +1,26 @@
+TEMPLATE GUY
+
+He is a plain guy you can draw over to make your own gremlin.
+
+1. Right click Grumble, then Gremlin > Add your own...
+   A folder opens. "Template Guy.zip" is in there.
+2. Right click the zip, pick "Extract All", then "Extract".
+   Now there is a folder called "Template Guy" next to it.
+   You can give that folder any name you like.
+3. Right click Grumble and open the Gremlin menu again.
+   Template Guy is in the list now. Pick him to see him move.
+4. Now make him yours! Open the pictures in any drawing app and
+   draw over them. Keep the see-through background, the size
+   (256 x 256) and the file names.
+5. Open pack.toml in Notepad. The notes in there explain every line.
+6. Pick him in the menu again to see your changes.
+
+Good to know:
+- GUIDE.png shows every move with its name.
+- His left side is blue and his right side is orange.
+- You only need idle and walk. You can delete the other moves:
+  remove the pictures AND their part in pack.toml.
+- Did something go wrong? He tells you what to fix.
+
+You can use Template Guy for anything you like, and share what you
+make. No credit needed.

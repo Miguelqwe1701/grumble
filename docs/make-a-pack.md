@@ -2,6 +2,10 @@
 
 A gremlin pack is a folder with pictures and one small text file. No coding needed.
 
+**The easy way:** start with [Template Guy](template-guy.zip). He is a plain guy with every move, and his `pack.toml` has notes that explain every line. He is also in the folder that **Gremlin > Add your own...** opens. Right click the zip, pick **Extract All**, then pick him in the menu and start drawing over his pictures.
+
+**From nothing:**
+
 1. Click Grumble's icon near the clock, then **Gremlin > Add your own...**. A folder opens.
 2. Make a new folder in there, like `my-cat`.
 3. Put your pictures in it, plus a file called `pack.toml`.

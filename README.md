@@ -44,7 +44,7 @@ Right click him, or click his icon near the clock.
 
 ## Make your own gremlin
 
-It's a folder of pictures and a small text file. See [how to make a pack](docs/make-a-pack.md).
+It's a folder of pictures and a small text file. The easiest way is to draw over [Template Guy](docs/template-guy.zip), who comes with notes on every line. See [how to make a pack](docs/make-a-pack.md).
 
 ## Windows and Linux
 

@@ -353,6 +353,11 @@ fn on_menu(app: &AppHandle, id: &str) {
             if !help.exists() {
                 let _ = std::fs::write(help, include_str!("../../docs/make-a-pack.md"));
             }
+            // A plain guy to draw over. It is a zip, so he is not in the list until it is unpacked.
+            let guy = dir.join("Template Guy.zip");
+            if !guy.exists() {
+                let _ = std::fs::write(guy, include_bytes!("../../docs/template-guy.zip"));
+            }
             let _ = tauri_plugin_opener::open_path(dir, None::<&str>);
         }
         "autostart" => {

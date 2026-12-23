@@ -222,6 +222,7 @@ public final class MainActivity extends Activity {
         s.setAdapter(a);
         s.setSelection(now);
         s.setBackground(card(PAPER));
+        s.setPadding(0, 0, 0, 0);
         s.setGravity(Gravity.CENTER_VERTICAL);
         s.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> p, View v, int i, long id) {

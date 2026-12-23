@@ -41,12 +41,13 @@ if [ -n "${b:-}" ]; then
 fi
 sleep 4
 adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1
-adb shell am start -W -a android.settings.SETTINGS >/dev/null; sleep 5; shot 11-sideways; ok "sideways: $(him | tr '\n' ';')"
+adb shell am start -W -n $APP/.MainActivity >/dev/null; sleep 5; shot 11-sideways; ok "sideways: $(him | tr '\n' ';')"
 adb shell settings put system user_rotation 0; sleep 3
 a=$(adb shell cat /proc/\$\(pidof $APP\)/stat | awk '{print $14+$15}'); sleep 20; b=$(adb shell cat /proc/\$\(pidof $APP\)/stat | awk '{print $14+$15}')
 ok "processor: $(((b-a)/20))% of one core over 20 seconds"
 adb shell dumpsys meminfo $APP | grep -E "TOTAL PSS|TOTAL:" | tee -a "$OUT/result.txt"
-adb shell am start -W -n $APP/.MainActivity >/dev/null; sleep 2; shot 12-status
+press "Nobody"; sleep 1; press "Same as the first"; sleep 4; shot 12-two; sleep 6; shot 13-two
+[ "$(him | awk '$4-$2>200' | wc -l)" = 2 ] && ok "two of them" || bad "not two of them: $(him | tr '\n' ';')"
 press "Hide him"; sleep 1.5; [ -z "$(him)" ] && ok "hidden" || bad "still there after hiding"
 adb logcat -d -v brief | grep -E "AndroidRuntime|DEBUG  |RustPanic|$APP" | tail -120 > "$OUT/log.txt"
 grep -q "FATAL EXCEPTION\|Fatal signal" "$OUT/log.txt" && bad "it crashed, see log.txt"

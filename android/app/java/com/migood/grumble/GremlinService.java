@@ -38,6 +38,8 @@ import java.util.List;
 public final class GremlinService extends Service {
     static final String HIDE = "hide", FEED = "feed";
     static boolean running;
+    /** Makes him take his next step right now, when a finger wants something. */
+    static Runnable hurry = () -> {};
 
     /** One gremlin's window, and the one with his words. */
     private final class Pet {
@@ -46,6 +48,7 @@ public final class GremlinService extends Service {
         final BubbleView bubble = new BubbleView(context);
         final LayoutParams bubbleAt = floating(false);
         boolean bubbleShown;
+        private long bigUntil;
 
         Pet(int who) {
             view = new PetView(context, who);
@@ -63,7 +66,9 @@ public final class GremlinService extends Service {
             float x = a[from + 3], y = a[from + 4], size = a[from + 5], angle = a[from + 7], tall = a[from + 9];
             // While he spins he needs more room. The rest of the time the window stays
             // small, because what is under it cannot be touched.
-            boolean big = Math.abs(angle) > 1 || Math.abs(tall - 1) > 0.12f;
+            // It stays big for a moment, because changing the size often makes him lag.
+            if (Math.abs(angle) > 1 || Math.abs(tall - 1) > 0.12f) bigUntil = last + 400_000_000L;
+            boolean big = last < bigUntil;
             int wide = Math.round(size * (big ? 1.5f : 0.86f)), high = Math.round(size * (big ? 1.5f : 0.98f));
             float footX = wide / 2f, footY = high - size * (big ? 0.48f : 0.04f);
             int left = Math.round(x - footX), top = Math.round(y - footY);
@@ -80,13 +85,16 @@ public final class GremlinService extends Service {
             int bx = Math.round(Math.max(area.left, Math.min(area.right - bubble.wide, x - bubble.wide / 2f)));
             int by = Math.round(Math.max(area.top, y - size * 0.78f - bubble.tall));
             bubble.point(x - bx);
+            // The window has one size, and the bubble sits in the bottom middle of it.
+            bx -= (bubble.boxWide - bubble.wide) / 2;
+            by -= bubble.boxTall - bubble.tall;
             if (bubbleShown) {
-                move(bubble, bubbleAt, bx, by, bubble.wide, bubble.tall);
+                move(bubble, bubbleAt, bx, by, bubble.boxWide, bubble.boxTall);
             } else {
                 bubbleAt.x = bx;
                 bubbleAt.y = by;
-                bubbleAt.width = bubble.wide;
-                bubbleAt.height = bubble.tall;
+                bubbleAt.width = bubble.boxWide;
+                bubbleAt.height = bubble.boxTall;
                 windows.addView(bubble, bubbleAt);
                 bubbleShown = true;
             }
@@ -101,7 +109,7 @@ public final class GremlinService extends Service {
     private ImageView snack;
     private LayoutParams snackAt;
     private String snackPicture = "";
-    private boolean awake, waiting;
+    private boolean awake, waiting, resting;
     private long last;
     private int battery = -1, charging;
 
@@ -155,6 +163,7 @@ public final class GremlinService extends Service {
         registerReceiver(news, f);
         getSystemService(DisplayManager.class).registerDisplayListener(turns, handler);
         measure();
+        hurry = this::now;
         wake();
     }
 
@@ -168,6 +177,7 @@ public final class GremlinService extends Service {
     @Override public void onDestroy() {
         running = false;
         awake = false;
+        hurry = () -> {};
         handler.removeCallbacksAndMessages(null);
         if (windows != null) {
             pets.forEach(Pet::remove);
@@ -220,7 +230,8 @@ public final class GremlinService extends Service {
         if (!touch) flags |= LayoutParams.FLAG_NOT_TOUCHABLE;
         LayoutParams p = new LayoutParams(LayoutParams.TYPE_APPLICATION_OVERLAY, flags, PixelFormat.TRANSLUCENT);
         p.gravity = Gravity.TOP | Gravity.LEFT;
-        p.setTitle("Grumble");
+        p.setTitle(touch ? "Grumble" : "His words");
+        noSliding(p);
         // Android only lets touches through to the app below when a window is a bit see-through.
         if (!touch) p.alpha = 0.8f;
         if (Build.VERSION.SDK_INT >= 28) p.layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
@@ -229,6 +240,21 @@ public final class GremlinService extends Service {
             p.setFitInsetsTypes(0);
         }
         return p;
+    }
+
+    /** Android likes to slide a window to its new place. He moves all the time, so that only makes him late. */
+    private static void noSliding(LayoutParams p) {
+        if (Build.VERSION.SDK_INT >= 34) {
+            p.setCanPlayMoveAnimation(false);
+            return;
+        }
+        try {
+            // Older Androids have the same switch, but without a method for it.
+            java.lang.reflect.Field f = LayoutParams.class.getField("privateFlags");
+            f.setInt(p, f.getInt(p) | 0x40);
+        } catch (ReflectiveOperationException e) {
+            // Then he slides a bit.
+        }
     }
 
     private void move(View v, LayoutParams at, int x, int y, int wide, int high) {
@@ -269,11 +295,23 @@ public final class GremlinService extends Service {
         if (waiting || !awake) return;
         waiting = true;
         if (wait <= 16) Choreographer.getInstance().postFrameCallback(t -> step());
-        else handler.postDelayed(this::step, wait);
+        else {
+            resting = true;
+            handler.postDelayed(later, wait);
+        }
+    }
+
+    private final Runnable later = this::step;
+
+    private void now() {
+        if (!resting) return;
+        handler.removeCallbacks(later);
+        resting = waiting = false;
+        plan(0);
     }
 
     private void step() {
-        waiting = false;
+        resting = waiting = false;
         if (!awake) return;
         long now = System.nanoTime();
         float seconds = (now - last) / 1e9f;

@@ -21,6 +21,9 @@ final class BubbleView extends View {
     private String words;
     private float tailX;
     int wide, tall;
+    /** The window around it. It keeps its size, because Android is slow to change that. */
+    final int boxWide;
+    int boxTall;
 
     BubbleView(Context c) {
         super(c);
@@ -29,6 +32,8 @@ final class BubbleView extends View {
         text.setTextSize(14 * getResources().getDisplayMetrics().scaledDensity);
         text.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         paint.setStrokeJoin(Paint.Join.ROUND);
+        boxWide = (int) (240 * dp);
+        boxTall = (int) (110 * dp);
     }
 
     void say(String w) {
@@ -39,6 +44,7 @@ final class BubbleView extends View {
         lines = StaticLayout.Builder.obtain(w, 0, w.length(), text, width).setAlignment(Layout.Alignment.ALIGN_CENTER).build();
         wide = (int) (width + 28 * dp);
         tall = (int) (lines.getHeight() + 28 * dp);
+        boxTall = Math.max(boxTall, tall);
         invalidate();
     }
 
@@ -53,6 +59,7 @@ final class BubbleView extends View {
 
     @Override protected void onDraw(Canvas c) {
         if (lines == null) return;
+        c.translate((boxWide - wide) / 2, boxTall - tall);
         float edge = 1.5f * dp, bottom = tall - 10 * dp, round = 14 * dp;
         tail.rewind();
         tail.moveTo(tailX - 7 * dp, bottom - dp);

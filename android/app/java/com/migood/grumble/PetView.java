@@ -31,7 +31,7 @@ final class PetView extends View {
 
     private float downX, downY;
     private boolean held;
-    private final Runnable grab = () -> { held = true; Core.touch(who, Core.GRAB, downX, downY); };
+    private final Runnable grab = () -> { held = true; Core.touch(who, Core.GRAB, downX, downY); GremlinService.hurry.run(); };
 
     PetView(Context c, int who) {
         super(c);
@@ -85,7 +85,7 @@ final class PetView extends View {
                 downX = x;
                 downY = y;
                 held = false;
-                postDelayed(grab, 160);
+                postDelayed(grab, 120);
                 return true;
             case MotionEvent.ACTION_MOVE:
                 if (!held && Math.hypot(x - downX, y - downY) > ViewConfiguration.get(getContext()).getScaledTouchSlop()) {
@@ -110,6 +110,7 @@ final class PetView extends View {
     @Override public boolean performClick() {
         super.performClick();
         Core.touch(who, Core.TAP, 0, 0);
+        GremlinService.hurry.run();
         return true;
     }
 

@@ -31,6 +31,7 @@ adb shell appops set $APP SYSTEM_ALERT_WINDOW allow
 adb shell pm grant $APP android.permission.POST_NOTIFICATIONS
 sleep 1; press "Wake him up"; sleep 1.5; shot 2-awake; sleep 3; shot 3-later
 [ -n "$(him)" ] && ok "he is on the screen: $(him | tr '\n' ';')" || bad "he is not on the screen"
+adb shell dumpsys window windows | grep -A12 "Grumble}" | grep -q NO_MOVE_ANIMATION && ok "no sliding" || bad "Android slides his window"
 press pizza; sleep 0.6; shot 4-pizza; sleep 2.5; shot 5-eating; sleep 5; shot 6-after
 adb shell input keyevent HOME; sleep 1.5; shot 7-home
 read -r l t r b <<<"$(him | awk '$4-$2>120' | head -1)"
@@ -48,8 +49,7 @@ film() {
   adb shell input swipe $x $y $to 900 1500; sleep 1
   wait $!; adb pull /sdcard/$1.mp4 "$OUT/$1.mp4" >/dev/null || bad "no film $1"
 }
-adb shell settings put global window_animation_scale 1; film drag; sleep 2
-adb shell settings put global window_animation_scale 0; film drag-still; adb shell settings put global window_animation_scale 1
+film drag
 adb shell settings put system show_touches 0
 adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1
 adb shell am start -W -n $APP/.MainActivity >/dev/null; sleep 5; shot 11-sideways

@@ -1,0 +1,37 @@
+name: Keyboard probe
+on:
+  push:
+    branches: [android-probe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: 30, target: google_apis }
+          - { api: 33, target: google_apis }
+          - { api: 34, target: google_apis }
+          - { api: 35, target: google_apis }
+          - { api: 36, target: google_apis }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: NDK=$ANDROID_NDK_LATEST_HOME ./build.sh x86_64
+        working-directory: android
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target }}
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          script: cd android && ./probe.sh ${{ matrix.api }}

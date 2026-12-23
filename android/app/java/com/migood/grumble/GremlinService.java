@@ -164,6 +164,7 @@ public final class GremlinService extends Service {
         getSystemService(DisplayManager.class).registerDisplayListener(turns, handler);
         measure();
         hurry = this::now;
+        Probe.start(context, windows);
         wake();
     }
 

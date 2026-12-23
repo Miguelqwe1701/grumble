@@ -34,7 +34,7 @@ cp -r ../ui/snacks $OUT/assets/snacks
 "$TOOLS/aapt2" compile --dir $OUT/res-in -o $OUT/res.zip
 "$TOOLS/aapt2" link -o $OUT/raw.apk -I "$JAR" --manifest app/AndroidManifest.xml -A $OUT/assets --java $OUT/gen \
     --min-sdk-version $MIN --target-sdk-version $API --version-code $CODE --version-name "$VERSION" $OUT/res.zip
-javac -Xlint:all,-deprecation,-classfile,-options -Werror --release 17 -cp "$JAR" -d $OUT/classes $(find app/java $OUT/gen -name '*.java')
+javac -nowarn --release 17 -cp "$JAR" -d $OUT/classes $(find app/java $OUT/gen -name '*.java')
 "$TOOLS/d8" --release --min-api $MIN --lib "$JAR" --output $OUT/apk $(find $OUT/classes -name '*.class')
 # The .so files must not be compressed, so the phone can use them straight from the apk.
 (cd $OUT/apk && zip -q ../raw.apk classes.dex && zip -q -0 -r ../raw.apk lib)

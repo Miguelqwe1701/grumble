@@ -38,7 +38,7 @@ press pizza; sleep 0.6; shot 4-pizza; sleep 2.5; shot 5-eating; sleep 5; shot 6-
 adb shell input swipe 540 1500 540 400 400; sleep 1.5
 [ -z "$(find_it 'Bring one now')" ] && ok "pictures are off at first" || bad "pictures are on without asking"
 press "Let him bring pictures"; sleep 1.5; adb shell input swipe 540 1500 540 900 400; sleep 1; shot 20-pictures
-gift() { adb shell dumpsys window windows | awk '/Window #/{on=/His picture/} on&&/ frame=| mFrame=/{print}' | grep -oE '\[-?[0-9]+,-?[0-9]+\]\[-?[0-9]+,-?[0-9]+\]' | head -1 | tr '][,' '   '; }
+gift() { adb shell dumpsys window windows | awk '/Window #/{on=/His picture/} on&&/ frame=| mFrame=/{print}' | grep -oE ' m?[Ff]rame=\[-?[0-9]+,-?[0-9]+\]\[-?[0-9]+,-?[0-9]+\]' | tail -1 | sed 's/.*=//' | tr '][,' '   '; }
 press "Bring one now"; for k in $(seq 40); do sleep 0.7; read -r l t r b <<<"$(gift)"; [ "${l:--9999}" -gt -900 ] && [ "$l" -lt 1080 ] && break; done
 sleep 0.4; shot 21-pushing; sleep 5; shot 22-brought; read -r l t r b <<<"$(gift)"
 [ -n "${b:-}" ] && [ "$l" -ge -3 ] && [ "$r" -le 1083 ] && ok "he brought a picture: $l $t $r $b" || bad "no picture: $(gift)"
@@ -61,6 +61,8 @@ adb shell dumpsys activity top | grep -q "He has 1 photo" ; echo "photos: $(adb 
 # The keyboard: he has to stand on it, not on the keys.
 adb shell settings put secure show_ime_with_hard_keyboard 1
 adb shell am start -W -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact >/dev/null; sleep 5
+find_it none; field=$(grep -oE 'class="android.widget.EditText"[^>]*' "$OUT/ui.xml" | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '][,' '   ')
+read -r l t r b <<<"$field"; [ -n "$l" ] && adb shell input tap $(((l+r)/2)) $(((t+b)/2)); sleep 4
 keys=$(adb shell dumpsys window | grep -oE 'type=ime frame=\[0,[0-9]+\]\[[0-9]+,[0-9]+\] visible(Frame=[^ ]+ visible)?=true' | grep -oE 'frame=\[0,[0-9]+' | head -1 | grep -oE '[0-9]+$')
 sleep 2; shot 30-keyboard; feet=$(him | awk '$4-$2>120{print $4}' | sort -n | tail -1)
 [ -n "$keys" ] && [ "${feet:-9999}" -le $((keys+20)) ] && ok "he is on the keyboard: his feet $feet, the keys start at $keys" || bad "he is on the keys: feet ${feet:-?}, keys ${keys:-not open}"
@@ -105,5 +107,5 @@ press "Nobody"; sleep 1; press "Same as the first"; sleep 4; shot 12-two; sleep 
 [ "$(him | awk '$4-$2>200' | wc -l)" = 2 ] && ok "two of them" || bad "not two of them: $(him | tr '\n' ';')"
 press "Hide him"; sleep 1.5; [ -z "$(him)" ] && ok "hidden" || bad "still there after hiding"
 adb logcat -d -v brief | grep -E "AndroidRuntime|DEBUG  |RustPanic|$APP" | tail -120 > "$OUT/log.txt"
-grep -q "FATAL EXCEPTION\|Fatal signal" "$OUT/log.txt" && bad "it crashed, see log.txt"
+grep -qE "Process: $APP|Fatal signal.*migood" "$OUT/log.txt" && bad "it crashed, see log.txt"
 exit $FAILED

@@ -39,7 +39,19 @@ final class Probe {
                     e.setOnApplyWindowInsetsListener((v, i) -> { h.post(() -> e.look("insets")); return i; });
                     w.addView(e, p); all.add(e);
                 }
-        h.post(new Runnable() { public void run() { for (Eye e : all) e.look("time"); h.postDelayed(this, 400); } });
+        h.post(new Runnable() { int k; String[] said = new String[9]; void tell(int i, String s) { if (!s.equals(said[i])) { said[i] = s; Log.i("PROBE", s); } }
+          public void run() {
+            k++;
+            for (Eye e : all) e.look("time");
+            if (Build.VERSION.SDK_INT >= 30) {
+                int t = WindowInsets.Type.ime();
+                WindowInsets a = w.getMaximumWindowMetrics().getWindowInsets(), b = w.getCurrentWindowMetrics().getWindowInsets();
+                tell(0, "max metrics ime=" + a.getInsets(t).bottom + "/" + a.isVisible(t));
+                tell(1, "cur metrics ime=" + b.getInsets(t).bottom + "/" + b.isVisible(t));
+            }
+            // From the 8th second on, nudge every window a bit.
+            if (k > 20) for (Eye e : all) { LayoutParams p = (LayoutParams) e.getLayoutParams(); p.alpha = k % 2 == 0 ? 0.5f : 0.6f; p.x += k % 2 == 0 ? 1 : -1; w.updateViewLayout(e, p); }
+            h.postDelayed(this, 400); } });
     }
     private Probe() {}
 }

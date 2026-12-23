@@ -50,7 +50,7 @@ It's a folder of pictures and a small text file. The easiest way is to draw over
 
 - **Windows 10 and 11:** everything works. Windows may say the app is unknown, because it isn't signed.
 - **Linux with X11:** everything works. You need a desktop that can show see-through windows (most can).
-- **Android (new, still being tested):** he walks along the bottom of your phone over your other apps and climbs the sides. Tap him to pet him, hold him to pick him up, and feed him in his app. He can't see your screen or other apps, so there's no window climbing, mouse stealing or reacting to apps. Android hides him on some screens, like Settings. The code is in `android/`.
+- **Android (new, still being tested):** he walks along the bottom of your phone over your other apps and climbs the sides. Tap him to pet him, hold him to pick him up, and feed him in his app. With the keyboard open he stands on top of it; Android only tells him how tall it is, never what you type. If you turn it on, he also brings pictures: his own drawings, or photos you pick for him. He keeps small copies of those inside his app on your phone. He can't see your screen or other apps, so there's no window climbing, mouse stealing or reacting to apps. Android hides him on some screens, like Settings. The code is in `android/`.
 - **Linux with Wayland:** he only walks along the bottom. Wayland doesn't let apps see other windows or move the mouse.
 
 ## Build it yourself

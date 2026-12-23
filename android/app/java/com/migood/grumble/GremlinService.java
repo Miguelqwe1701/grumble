@@ -124,6 +124,16 @@ public final class GremlinService extends Service {
         }
     };
 
+    private final Runnable look = this::measure;
+
+    private final DisplayManager.DisplayListener turns = new DisplayManager.DisplayListener() {
+        @Override public void onDisplayAdded(int id) {}
+        @Override public void onDisplayRemoved(int id) {}
+        @Override public void onDisplayChanged(int id) {
+            if (id == Display.DEFAULT_DISPLAY) turned();
+        }
+    };
+
     @Override public void onCreate() {
         super.onCreate();
         running = true;
@@ -143,6 +153,7 @@ public final class GremlinService extends Service {
         f.addAction(Intent.ACTION_SCREEN_OFF);
         f.addAction(Intent.ACTION_SCREEN_ON);
         registerReceiver(news, f);
+        getSystemService(DisplayManager.class).registerDisplayListener(turns, handler);
         measure();
         wake();
     }
@@ -163,6 +174,7 @@ public final class GremlinService extends Service {
             pets.clear();
             if (snack != null) windows.removeView(snack);
             unregisterReceiver(news);
+            getSystemService(DisplayManager.class).unregisterDisplayListener(turns);
             Core.save();
         }
         super.onDestroy();
@@ -172,7 +184,15 @@ public final class GremlinService extends Service {
 
     @Override public void onConfigurationChanged(Configuration c) {
         super.onConfigurationChanged(c);
-        if (windows != null) measure();
+        if (windows != null) turned();
+    }
+
+    /** News of a turned phone can come before the new size does, so look again a bit later. */
+    private void turned() {
+        handler.removeCallbacks(look);
+        measure();
+        handler.postDelayed(look, 300);
+        handler.postDelayed(look, 1200);
     }
 
     private void tellAndroid() {

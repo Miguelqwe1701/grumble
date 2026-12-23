@@ -41,8 +41,13 @@ if [ -n "${b:-}" ]; then
 fi
 sleep 4
 adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1
-adb shell am start -W -n $APP/.MainActivity >/dev/null; sleep 5; shot 11-sideways; ok "sideways: $(him | tr '\n' ';')"
-adb shell settings put system user_rotation 0; sleep 3
+adb shell am start -W -n $APP/.MainActivity >/dev/null; sleep 5; shot 11-sideways
+# Turn it a few times: he has to be on the screen every time. It is 1080 by 2400.
+inside() { him | awk -v w=$1 -v h=$2 '{n++} $1<-150||$3>w+150||$2<0||$4>h+20{bad=1} END{exit !(n&&!bad)}'; }
+for turn in 1 0 1 0; do
+  adb shell settings put system user_rotation $turn; sleep 5
+  if [ $turn = 1 ]; then inside 2400 1080; else inside 1080 2400; fi && ok "turned to $turn: $(him | tr '\n' ';')" || bad "lost after turning to $turn: $(him | tr '\n' ';')"
+done
 a=$(adb shell cat /proc/\$\(pidof $APP\)/stat | awk '{print $14+$15}'); sleep 20; b=$(adb shell cat /proc/\$\(pidof $APP\)/stat | awk '{print $14+$15}')
 ok "processor: $(((b-a)/20))% of one core over 20 seconds"
 adb shell dumpsys meminfo $APP | grep -E "TOTAL PSS|TOTAL:" | tee -a "$OUT/result.txt"

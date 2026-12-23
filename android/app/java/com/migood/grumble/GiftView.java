@@ -54,14 +54,19 @@ final class GiftView extends View {
                 break;
             case MotionEvent.ACTION_UP:
                 if (closing && onX(e)) performClick();
-                // fall through
+                letGo(e);
+                break;
             case MotionEvent.ACTION_CANCEL:
-                if (!closing) Core.moveGift(e.getRawX() - fromX, e.getRawY() - fromY, false);
+                letGo(e);
                 break;
             default:
         }
         GremlinService.hurry.run();
         return true;
+    }
+
+    private void letGo(MotionEvent e) {
+        if (!closing) Core.moveGift(e.getRawX() - fromX, e.getRawY() - fromY, false);
     }
 
     @Override public boolean performClick() {

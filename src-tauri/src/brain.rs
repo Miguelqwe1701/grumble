@@ -1205,7 +1205,8 @@ impl Brain {
 
     // ---- pictures ----
 
-    /// Go and get a picture. False when he has something better to do.
+    /// Go and get a picture. Only the phone app does this. False when he has something better to do.
+    #[allow(dead_code)]
     pub fn fetch(&mut self, wide: f64, w: &World, pack: &Pack) -> bool {
         let Some(a) = w.nearest_area(self.x, self.y - 1.0) else { return false };
         if !self.is_calm() || self.ground.is_some() || (a.b - self.y).abs() > 6.0 {
@@ -1217,11 +1218,13 @@ impl Brain {
         true
     }
 
+    #[allow(dead_code)]
     pub fn is_fetching(&self) -> bool {
         matches!(self.doing, Doing::Fetch(..))
     }
 
     /// The left side of the picture he is pushing.
+    #[allow(dead_code)]
     pub fn pushing(&self, w: &World, pack: &Pack) -> Option<f64> {
         let Doing::Fetch(Trip::Back, wide) = self.doing else { return None };
         let reach = pack.wall_offset() * w.size;

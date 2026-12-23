@@ -1,23 +1,23 @@
 mod brain;
 mod duo;
 mod food;
+mod home;
 mod call;
 mod pack;
 mod platform;
 mod react;
 mod settings;
 
-use brain::{Brain, Event, Rect, World};
+use brain::{Event, Rect, World};
 use duo::Duo;
-use food::{Memory, Snack};
-use pack::Pack;
+use food::Memory;
+use home::{Gremlin, Home, BODY};
 use call::CallWatch;
 use platform::{Desktop, Ears, Eyes, Front, Seen};
 use react::Senses;
 use settings::Settings;
 use std::{
-    collections::VecDeque,
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{Arc, Mutex, MutexGuard},
     time::{Duration, Instant},
 };
@@ -28,156 +28,24 @@ use tauri::{
 };
 use tauri_plugin_autostart::ManagerExt;
 
-/// His picture is this big at normal size. The window has extra room for speech.
-const BODY: f64 = 128.0;
 const WIN_W: f64 = 300.0;
 const TALK_H: f64 = 92.0;
 /// Room under his feet, so nothing is cut off while he spins.
 const UNDER: f64 = 0.2;
 
-/// One gremlin, and there can be two.
-struct Gremlin {
-    /// New for every gremlin that moves in, so a window never shows the wrong one.
-    id: u32,
-    brain: Brain,
-    pack: Pack,
-    pack_id: String,
-    /// Changes with the pack, so old pictures are not reused.
-    pack_no: u32,
-    /// His name in the memory file.
-    key: String,
-    /// The page that draws him has loaded.
-    ready: bool,
-    /// The lines for his first words, until he has said them.
-    greet: Option<&'static str>,
-    scale: f64,
-}
-
-struct Inner {
-    gremlins: Vec<Gremlin>,
-    last_no: u32,
-    settings: Settings,
-    memory: Memory,
-    behave: bool,
-    /// What an AI told us with `--ai`, waiting to be used.
-    ai_news: Vec<String>,
-    world: World,
-    /// Snacks that still have to fall, and the one that is out now.
-    feed: VecDeque<&'static str>,
-    snack: Option<Snack>,
-    /// The page that draws snacks has loaded.
-    plate_ready: bool,
-}
-
 /// The windows they live in.
 const LABELS: [&str; 2] = ["gremlin", "gremlin2"];
 
-fn now() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
-}
-
-impl Inner {
-    /// How each of them is doing, for the menu.
-    fn status(&self) -> Vec<String> {
-        let line = |g: &Gremlin| {
-            let hearts = g.brain.life.hearts();
-            format!("{}: {}  {}{}", g.pack.name, g.brain.life.tummy(), "\u{2665}".repeat(hearts), "\u{2661}".repeat(5 - hearts))
-        };
-        self.gremlins.iter().map(line).collect()
-    }
-
-    fn next_no(&mut self) -> u32 {
-        self.last_no += 1;
-        self.last_no
-    }
-
-    fn move_in(&mut self, pack_id: &str, pack: Pack, key: String) {
-        let (id, pack_no) = (self.next_no(), self.next_no());
-        let mut brain = Brain::new(fastrand::u64(..));
-        brain.life = self.memory.get(&key);
-        let greet = match brain.life.wake(now()) {
-            _ if !self.gremlins.is_empty() && brain.life.meals == 0 => "meet",
-            Some(hours) if hours > 40.0 => "missed",
-            Some(_) if brain.life.hearts() >= 3 => "hello_friend",
-            _ => "hello",
-        };
-        self.gremlins.push(Gremlin { id, brain, pack, pack_id: pack_id.into(), pack_no, key, ready: false, greet: Some(greet), scale: 1.0 });
-    }
-
-    /// Give a gremlin another look. The new one has his own memory.
-    fn dress(&mut self, n: usize, pack_id: &str, pack: Pack, key: String) {
-        self.remember();
-        let pack_no = self.next_no();
-        let mut life = self.memory.get(&key);
-        life.wake(now());
-        let g = &mut self.gremlins[n];
-        (g.pack, g.pack_id, g.pack_no, g.key, g.brain.life) = (pack, pack_id.into(), pack_no, key, life);
-        g.brain.say(&g.pack, "hello", true);
-    }
-
-    /// Make the second gremlin match the settings: gone, the same, or another one.
-    fn seat_second(&mut self, packs: &Path) -> Result<(), String> {
-        let want = match self.settings.second.as_str() {
-            "" => {
-                self.remember();
-                self.gremlins.truncate(1);
-                return Ok(());
-            }
-            "same" => self.gremlins[0].pack_id.clone(),
-            id => id.to_string(),
-        };
-        let key = if want == self.gremlins[0].pack_id { format!("{want}-2") } else { want.clone() };
-        match self.gremlins.get(1) {
-            Some(g) if g.pack_id == want && g.key == key => {}
-            Some(_) => {
-                let pack = pack::load(&want, packs)?;
-                self.dress(1, &want, pack, key);
-            }
-            None => {
-                let pack = pack::load(&want, packs)?;
-                self.move_in(&want, pack, key);
-            }
-        }
-        Ok(())
-    }
-
-    /// Somebody picked a snack in the menu.
-    fn order(&mut self, food: &str) {
-        let Some((food, _)) = food::FOODS.iter().find(|f| f.0 == food) else { return };
-        if self.gremlins.iter().all(|g| g.brain.life.stuffed()) {
-            let g = &mut self.gremlins[0];
-            g.brain.say(&g.pack, "stuffed", true);
-        } else if self.feed.len() < 5 {
-            self.feed.push_back(food);
-        }
-    }
-
-    /// Put what they know into the memory. Saving it to disk is separate.
-    fn remember(&mut self) {
-        let now = now();
-        for g in &mut self.gremlins {
-            g.brain.life.seen = now;
-            self.memory.put(&g.key, &g.brain.life);
-        }
-    }
-
-    /// Set the world to how this gremlin sees it. Screens can have different scales.
-    fn world_of(&mut self, n: usize) {
-        self.world.scale = self.gremlins[n].scale;
-        self.world.size = BODY * self.settings.zoom() * self.world.scale;
-    }
-}
-
 #[derive(Clone)]
 struct Grumble {
-    inner: Arc<Mutex<Inner>>,
+    inner: Arc<Mutex<Home>>,
     dir: PathBuf,
     /// On Wayland he may only walk along the bottom.
     wayland: bool,
 }
 
 impl Grumble {
-    fn lock(&self) -> MutexGuard<'_, Inner> {
+    fn lock(&self) -> MutexGuard<'_, Home> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
     fn packs_dir(&self) -> PathBuf {
@@ -207,7 +75,7 @@ fn look(g: &Gremlin, zoom: f64) -> Look {
 }
 
 /// Which gremlin lives in this window?
-fn index(window: &tauri::Window, i: &Inner) -> Option<usize> {
+fn index(window: &tauri::Window, i: &Home) -> Option<usize> {
     LABELS.iter().position(|l| *l == window.label()).filter(|n| *n < i.gremlins.len())
 }
 
@@ -222,7 +90,7 @@ fn ready(window: tauri::Window, g: tauri::State<Grumble>) -> Option<Look> {
 /// What the snack window shows: the snack, bites taken, which way, and its size.
 type SnackLook = (&'static str, usize, bool, f64);
 
-fn snack_look(i: &Inner) -> Option<SnackLook> {
+fn snack_look(i: &Home) -> Option<SnackLook> {
     i.snack.as_ref().map(|s| (s.food, s.bites, s.right, food::SNACK * i.settings.zoom()))
 }
 
@@ -393,21 +261,9 @@ fn on_menu(app: &AppHandle, id: &str) {
                         i.order(food);
                         return;
                     } else if let Some(p) = id.strip_prefix("pack:") {
-                        match pack::load(p, &g.packs_dir()) {
-                            Ok(new) => {
-                                i.settings.pack = p.into();
-                                i.dress(0, p, new, p.into());
-                            }
-                            Err(why) => i.gremlins[0].brain.shout(format!("That pack is broken: {why}")),
-                        }
+                        i.set_first(p, &g.packs_dir());
                     } else if let Some(p) = id.strip_prefix("second:") {
-                        i.settings.second = p.into();
-                    }
-                    // The second one may have to change along with the first.
-                    if let Err(why) = i.seat_second(&g.packs_dir()) {
-                        i.settings.second.clear();
-                        i.gremlins.truncate(1);
-                        i.gremlins[0].brain.shout(format!("That pack is broken: {why}"));
+                        i.set_second(p, &g.packs_dir());
                     }
                     i.memory.save(&g.dir);
                     let zoom = i.settings.zoom();
@@ -722,42 +578,6 @@ fn monitors_now(app: &AppHandle) -> Vec<Monitor> {
 fn scale_at(monitors: &[Monitor], x: f64, y: f64) -> f64 {
     let far = |m: &Monitor| m.area.distance(x, y);
     monitors.iter().min_by(|a, b| far(a).total_cmp(&far(b))).map_or(1.0, |m| m.scale)
-}
-
-impl Inner {
-    /// Something happened. They both react, but only one of them talks about it.
-    fn tell(&mut self, e: Event) {
-        let talker = fastrand::usize(..self.gremlins.len());
-        for (n, g) in self.gremlins.iter_mut().enumerate() {
-            g.brain.mute = n != talker;
-            g.brain.event(e, &g.pack);
-            g.brain.mute = false;
-        }
-    }
-
-    /// Drop the next snack close to the hungriest one.
-    fn serve(&mut self) {
-        let Some(him) = self.gremlins.iter().min_by(|a, b| a.brain.life.full.total_cmp(&b.brain.life.full)) else { return };
-        let (b, s) = (&him.brain, him.scale);
-        let Some(a) = self.world.nearest_area(b.x, b.y - 1.0) else { return };
-        let Some(food) = self.feed.pop_front() else { return };
-        let side = if b.x > (a.l + a.r) / 2.0 { -1.0 } else { 1.0 };
-        let x = b.x + side * (110.0 + 90.0 * fastrand::f64()) * s;
-        self.snack = Some(Snack::drop(food, x, (b.y - 280.0 * s).max(a.t + 60.0 * s)));
-    }
-
-    /// The things they do together, and the snack.
-    fn together(&mut self, dt: f64, duo: &mut Duo) {
-        self.world_of(0);
-        let zoom = self.settings.zoom();
-        let mut who: Vec<_> = self.gremlins.iter_mut().map(|g| (&mut g.brain, &g.pack, BODY * zoom * g.scale)).collect();
-        if self.snack.as_mut().is_some_and(|s| !s.tick(dt, &self.world, &mut who)) {
-            self.snack = None;
-        }
-        duo.tick(dt, &self.world, &mut who, self.snack.is_some());
-        let eating = self.gremlins.iter().any(|g| g.brain.is_eating());
-        self.world.snack = self.snack.as_ref().filter(|s| s.landed && !eating).map(|s| (s.floor(), s.food));
-    }
 }
 
 fn live(app: &AppHandle, g: &Grumble) {
@@ -1087,18 +907,7 @@ pub fn run() {
                 settings.pack = Settings::default().pack;
                 pack::built_in(&settings.pack)
             })?;
-            let mut inner = Inner {
-                gremlins: Vec::new(),
-                last_no: 0,
-                memory: Memory::load(&dir),
-                settings: settings.clone(),
-                behave: false,
-                ai_news: Vec::new(),
-                world: World::default(),
-                feed: VecDeque::new(),
-                snack: None,
-                plate_ready: false,
-            };
+            let mut inner = Home::new(settings.clone(), Memory::load(&dir));
             inner.move_in(&settings.pack, pack, settings.pack.clone());
             if inner.seat_second(&dir.join("packs")).is_err() {
                 inner.settings.second.clear();

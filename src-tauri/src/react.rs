@@ -1,10 +1,30 @@
 //! Turns what is happening on the computer into events he can grumble about.
 
-use crate::brain::Event;
+use crate::brain::{Event, Rect};
 use crate::call::is_discord;
-use crate::platform::{Battery, Clock, Front};
 use std::collections::HashMap;
 
+#[derive(Clone, Debug, Default)]
+pub struct Front {
+    /// Program name in small letters, without ".exe".
+    pub app: String,
+    pub fullscreen: bool,
+    pub rect: Option<Rect>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Clock {
+    pub hour: u32,
+    pub minute: u32,
+    pub month: u32,
+    pub day: u32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Battery {
+    pub percent: u8,
+    pub charging: bool,
+}
 pub struct Senses {
     now: f64,
     app: String,

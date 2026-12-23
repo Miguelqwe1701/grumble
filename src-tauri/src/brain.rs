@@ -818,22 +818,29 @@ impl Brain {
         self.rub = (self.rub - dt * 0.35).max(0.0);
         let (Some(c), Some(l)) = (w.cursor, last) else { return };
         let on_him = (c.0 - self.x).abs() < w.size * 0.3 && c.1 < self.y && c.1 > self.y - w.size * 0.8;
-        if !on_him || w.mouse_down || !matches!(self.doing, Doing::Pose(..) | Doing::Walk(_) | Doing::Nap(_)) {
+        if !on_him || w.mouse_down || !self.can_pet() {
             return;
         }
         self.rub += (c.0 - l.0).hypot(c.1 - l.1) / (w.size * 5.0);
         if self.rub > 1.0 {
-            self.rub = 0.0;
-            self.joy = 1.0;
-            self.anger = 0.0;
-            self.bored = 0.0;
-            self.life.pets += 1;
-            // Petting him again and again counts less and less.
-            self.life.like(if self.now - self.petted > 60.0 { 1.0 } else { 0.1 });
-            self.petted = self.now;
-            self.set(Doing::Pose("happy", 2.6));
-            self.say(pack, "pet", true);
+            self.pet(pack);
         }
+    }
+
+    pub fn can_pet(&self) -> bool {
+        matches!(self.doing, Doing::Pose(..) | Doing::Walk(_) | Doing::Nap(_))
+    }
+    pub fn pet(&mut self, pack: &Pack) {
+        self.rub = 0.0;
+        self.joy = 1.0;
+        self.anger = 0.0;
+        self.bored = 0.0;
+        self.life.pets += 1;
+        // Petting him again and again counts less and less.
+        self.life.like(if self.now - self.petted > 60.0 { 1.0 } else { 0.1 });
+        self.petted = self.now;
+        self.set(Doing::Pose("happy", 2.6));
+        self.say(pack, "pet", true);
     }
 
     fn still(&self) -> &'static str {

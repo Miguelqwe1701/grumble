@@ -1,1 +1,4 @@
 __pycache__/
+/android/target
+/android/build
+/android/build.log

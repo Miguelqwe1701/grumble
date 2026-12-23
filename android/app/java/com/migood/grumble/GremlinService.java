@@ -1,0 +1,307 @@
+package com.migood.grumble;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.ServiceInfo;
+import android.content.res.Configuration;
+import android.graphics.Insets;
+import android.graphics.PixelFormat;
+import android.graphics.Point;
+import android.graphics.Rect;
+import android.hardware.display.DisplayManager;
+import android.os.BatteryManager;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.provider.Settings;
+import android.view.Choreographer;
+import android.view.Display;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.view.WindowManager.LayoutParams;
+import android.widget.ImageView;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.List;
+
+/** Keeps him walking over the other apps. */
+public final class GremlinService extends Service {
+    static final String HIDE = "hide", FEED = "feed";
+    static boolean running;
+
+    /** One gremlin's window, and the one with his words. */
+    private final class Pet {
+        final PetView view;
+        final LayoutParams at = floating(true);
+        final BubbleView bubble = new BubbleView(context);
+        final LayoutParams bubbleAt = floating(false);
+        boolean bubbleShown;
+
+        Pet(int who) {
+            view = new PetView(context, who);
+            // Calm until the first step.
+            at.width = at.height = 1;
+            windows.addView(view, at);
+        }
+
+        void remove() {
+            windows.removeView(view);
+            if (bubbleShown) windows.removeView(bubble);
+        }
+
+        void show(float[] a, int from) {
+            float x = a[from + 3], y = a[from + 4], size = a[from + 5], angle = a[from + 7], tall = a[from + 9];
+            // While he spins he needs more room. The rest of the time the window stays
+            // small, because what is under it cannot be touched.
+            boolean big = Math.abs(angle) > 1 || Math.abs(tall - 1) > 0.12f;
+            int wide = Math.round(size * (big ? 1.5f : 0.86f)), high = Math.round(size * (big ? 1.5f : 0.98f));
+            float footX = wide / 2f, footY = high - size * (big ? 0.48f : 0.04f);
+            int left = Math.round(x - footX), top = Math.round(y - footY);
+            move(view, at, left, top, wide, high);
+            view.show(a, from, x - left, y - top);
+
+            String words = Core.words(view.who);
+            if (words == null) {
+                if (bubbleShown) windows.removeView(bubble);
+                bubbleShown = false;
+                return;
+            }
+            bubble.say(words);
+            int bx = Math.round(Math.max(area.left, Math.min(area.right - bubble.wide, x - bubble.wide / 2f)));
+            int by = Math.round(Math.max(area.top, y - size * 0.78f - bubble.tall));
+            bubble.point(x - bx);
+            if (bubbleShown) {
+                move(bubble, bubbleAt, bx, by, bubble.wide, bubble.tall);
+            } else {
+                bubbleAt.x = bx;
+                bubbleAt.y = by;
+                bubbleAt.width = bubble.wide;
+                bubbleAt.height = bubble.tall;
+                windows.addView(bubble, bubbleAt);
+                bubbleShown = true;
+            }
+        }
+    }
+
+    private Context context;
+    private WindowManager windows;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final List<Pet> pets = new ArrayList<>();
+    private final Rect area = new Rect();
+    private ImageView snack;
+    private LayoutParams snackAt;
+    private String snackPicture = "";
+    private boolean awake, waiting;
+    private long last;
+    private int battery = -1, charging;
+
+    private final BroadcastReceiver news = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            switch (String.valueOf(i.getAction())) {
+                case Intent.ACTION_BATTERY_CHANGED:
+                    int scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+                    battery = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) * 100 / Math.max(1, scale);
+                    charging = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0);
+                    break;
+                case Intent.ACTION_SCREEN_OFF:
+                    // Nobody is watching, so he rests and uses no battery.
+                    awake = false;
+                    Core.save();
+                    break;
+                default:
+                    wake();
+            }
+        }
+    };
+
+    @Override public void onCreate() {
+        super.onCreate();
+        running = true;
+        tellAndroid();
+        if (!Settings.canDrawOverlays(this)) {
+            stopSelf();
+            return;
+        }
+        Core.open(getFilesDir().getPath());
+        context = this;
+        if (Build.VERSION.SDK_INT >= 30) {
+            Display d = getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);
+            context = createDisplayContext(d).createWindowContext(LayoutParams.TYPE_APPLICATION_OVERLAY, null);
+        }
+        windows = context.getSystemService(WindowManager.class);
+        IntentFilter f = new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
+        f.addAction(Intent.ACTION_SCREEN_OFF);
+        f.addAction(Intent.ACTION_SCREEN_ON);
+        registerReceiver(news, f);
+        measure();
+        wake();
+    }
+
+    @Override public int onStartCommand(Intent i, int flags, int id) {
+        String what = i == null ? null : i.getAction();
+        if (HIDE.equals(what)) stopSelf();
+        else if (FEED.equals(what)) Core.feed(i.getStringExtra(FEED));
+        return START_STICKY;
+    }
+
+    @Override public void onDestroy() {
+        running = false;
+        awake = false;
+        handler.removeCallbacksAndMessages(null);
+        if (windows != null) {
+            pets.forEach(Pet::remove);
+            pets.clear();
+            if (snack != null) windows.removeView(snack);
+            unregisterReceiver(news);
+            Core.save();
+        }
+        super.onDestroy();
+    }
+
+    @Override public IBinder onBind(Intent i) { return null; }
+
+    @Override public void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        if (windows != null) measure();
+    }
+
+    private void tellAndroid() {
+        NotificationManager all = getSystemService(NotificationManager.class);
+        all.createNotificationChannel(new NotificationChannel("here", "Grumble is here", NotificationManager.IMPORTANCE_LOW));
+        int fixed = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT;
+        Intent feed = new Intent(this, GremlinService.class).setAction(FEED).putExtra(FEED, "cookie");
+        Intent hide = new Intent(this, GremlinService.class).setAction(HIDE);
+        Notification n = new Notification.Builder(this, "here")
+                .setSmallIcon(R.drawable.small)
+                .setContentTitle("Grumble is on your screen")
+                .setContentText("Tap to feed him or change him.")
+                .setOngoing(true)
+                .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), fixed))
+                .addAction(new Notification.Action.Builder(null, "Give a cookie", PendingIntent.getService(this, 1, feed, fixed)).build())
+                .addAction(new Notification.Action.Builder(null, "Hide him", PendingIntent.getService(this, 2, hide, fixed)).build())
+                .build();
+        if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+        else startForeground(1, n);
+    }
+
+    private static LayoutParams floating(boolean touch) {
+        int flags = LayoutParams.FLAG_NOT_FOCUSABLE | LayoutParams.FLAG_LAYOUT_NO_LIMITS | LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                | LayoutParams.FLAG_HARDWARE_ACCELERATED;
+        if (!touch) flags |= LayoutParams.FLAG_NOT_TOUCHABLE;
+        LayoutParams p = new LayoutParams(LayoutParams.TYPE_APPLICATION_OVERLAY, flags, PixelFormat.TRANSLUCENT);
+        p.gravity = Gravity.TOP | Gravity.LEFT;
+        p.setTitle("Grumble");
+        // Android only lets touches through to the app below when a window is a bit see-through.
+        if (!touch) p.alpha = 0.8f;
+        if (Build.VERSION.SDK_INT >= 28) p.layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        if (Build.VERSION.SDK_INT >= 30) {
+            p.layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+            p.setFitInsetsTypes(0);
+        }
+        return p;
+    }
+
+    private void move(View v, LayoutParams at, int x, int y, int wide, int high) {
+        if (at.x == x && at.y == y && at.width == wide && at.height == high) return;
+        at.x = x;
+        at.y = y;
+        at.width = wide;
+        at.height = high;
+        windows.updateViewLayout(v, at);
+    }
+
+    /** The part of the screen between the status bar and the buttons at the bottom. */
+    private void measure() {
+        float scale = context.getResources().getDisplayMetrics().density;
+        if (Build.VERSION.SDK_INT >= 30) {
+            android.view.WindowMetrics m = windows.getMaximumWindowMetrics();
+            Insets i = m.getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            area.set(m.getBounds());
+            area.set(area.left + i.left, area.top + i.top, area.right - i.right, area.bottom - i.bottom);
+        } else {
+            // getSize leaves out the buttons, but not the status bar.
+            Point p = new Point();
+            windows.getDefaultDisplay().getSize(p);
+            int id = getResources().getIdentifier("status_bar_height", "dimen", "android");
+            area.set(0, id > 0 ? getResources().getDimensionPixelSize(id) : 0, p.x, p.y);
+        }
+        Core.screen(area.left, area.top, area.right, area.bottom, scale);
+    }
+
+    private void wake() {
+        awake = true;
+        last = System.nanoTime();
+        plan(0);
+    }
+
+    /** The next step: with the next picture of the screen when he moves, later when he rests. */
+    private void plan(long wait) {
+        if (waiting || !awake) return;
+        waiting = true;
+        if (wait <= 16) Choreographer.getInstance().postFrameCallback(t -> step());
+        else handler.postDelayed(this::step, wait);
+    }
+
+    private void step() {
+        waiting = false;
+        if (!awake) return;
+        long now = System.nanoTime();
+        float seconds = (now - last) / 1e9f;
+        last = now;
+        Calendar c = Calendar.getInstance();
+        float[] a = Core.tick(seconds, c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE), c.get(Calendar.MONTH) + 1,
+                c.get(Calendar.DAY_OF_MONTH), battery, charging);
+        if (a == null) {
+            // Something broke in there. Start him again.
+            Core.open(getFilesDir().getPath());
+            measure();
+            plan(500);
+            return;
+        }
+        int count = (int) a[1], at = 2;
+        while (pets.size() > count) pets.remove(pets.size() - 1).remove();
+        while (pets.size() < count) pets.add(new Pet(pets.size()));
+        for (Pet p : pets) {
+            p.show(a, at);
+            at += 11;
+        }
+        showSnack(a, at);
+        plan((long) a[0]);
+    }
+
+    private void showSnack(float[] a, int at) {
+        if (a.length <= at) {
+            if (snack != null) windows.removeView(snack);
+            snack = null;
+            return;
+        }
+        int size = Math.round(a[at + 5]), x = Math.round(a[at + 3] - size / 2f), y = Math.round(a[at + 4]) - size;
+        if (snack == null) {
+            snack = new ImageView(context);
+            snackPicture = "";
+            snackAt = floating(true);
+            snackAt.width = snackAt.height = size;
+            snackAt.x = x;
+            snackAt.y = y;
+            windows.addView(snack, snackAt);
+        }
+        String picture = Snacks.name((int) a[at], (int) a[at + 1]);
+        if (!picture.equals(snackPicture)) {
+            snackPicture = picture;
+            snack.setImageBitmap(Snacks.load(this, picture));
+        }
+        // The bites are on the side of his mouth.
+        snack.setScaleX(a[at + 2] == 1 ? 1 : -1);
+        move(snack, snackAt, x, y, size, size);
+    }
+}

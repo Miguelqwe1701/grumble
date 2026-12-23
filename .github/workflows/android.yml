@@ -1,0 +1,49 @@
+name: Build Grumble for Android
+on:
+  push:
+    branches: [main, android]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with: { components: clippy }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: android }
+      - run: cargo clippy --all-targets -- -D warnings && cargo test --release
+        working-directory: android
+      - run: NDK=$ANDROID_NDK_LATEST_HOME ./build.sh arm64-v8a armeabi-v7a x86_64 2>&1 | tee build.log
+        shell: bash
+        working-directory: android
+      # Try it on a pretend phone.
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: false
+          script: ./android/test.sh "$PWD/android/build/test"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Grumble-Android
+          path: |
+            android/build/Grumble.apk
+            android/build/test
+      - if: always()
+        run: |
+          mkdir -p /tmp/o && cp -r android/build/test android/build/Grumble.apk android/build.log /tmp/o/ || true
+          cd /tmp/o && git init -q && git add -A && git -c user.name=ci -c user.email=ci@localhost commit -qm "test output"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" HEAD:refs/heads/android-test-output

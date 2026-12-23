@@ -28,13 +28,7 @@ mod windows;
 #[cfg(windows)]
 pub use self::windows::{place, size_of_window, soon, Desktop};
 
-#[derive(Clone, Debug, Default)]
-pub struct Front {
-    /// Program name in small letters, without ".exe".
-    pub app: String,
-    pub fullscreen: bool,
-    pub rect: Option<Rect>,
-}
+pub use crate::react::{Battery, Clock, Front};
 
 /// A window he can see.
 #[derive(Clone, Copy, Debug)]
@@ -44,20 +38,6 @@ pub struct Seen {
     pub full: bool,
     /// It is maximized or fullscreen, so it should not be moved.
     pub fixed: bool,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct Clock {
-    pub hour: u32,
-    pub minute: u32,
-    pub month: u32,
-    pub day: u32,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct Battery {
-    pub percent: u8,
-    pub charging: bool,
 }
 
 pub trait Eyes {

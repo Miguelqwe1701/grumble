@@ -166,6 +166,11 @@ pub enum Event {
     Hour,
     Holiday(&'static str),
     LowBattery,
+    /// Almost empty.
+    DyingBattery,
+    /// The charger went in.
+    Charging,
+    FullBattery,
     ManyWindows,
     /// Discord calls. Only if the user allowed it.
     CallStart,
@@ -199,6 +204,9 @@ impl Event {
             Event::Morning => "morning",
             Event::Hour => "hour",
             Event::LowBattery => "battery",
+            Event::DyingBattery => "battery_empty",
+            Event::Charging => "charging",
+            Event::FullBattery => "battery_full",
             Event::ManyWindows => "windows",
             Event::CallStart => "call_start",
             Event::CallEnd => "call_end",
@@ -254,6 +262,14 @@ enum Doing {
     Run(f64),
     /// Moving somebody's window for this many more seconds.
     Drag(u64, Grip, f64),
+    /// Getting a picture of this width: first out of the screen, then back with it.
+    Fetch(Trip, f64),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Trip {
+    Out,
+    Back,
 }
 
 /// How he holds the window he is dragging.
@@ -605,10 +621,29 @@ impl Brain {
                 return;
             }
             Event::Back if matches!(self.doing, Doing::Nap(_)) => self.set(Doing::Pose("idle", 3.0)),
-            Event::Late => self.tired = self.tired.max(0.8),
+            Event::Late => {
+                self.tired = self.tired.max(0.8);
+                pose(self, "sleepy", 8.0);
+            }
+            // The battery is his tummy too.
+            Event::LowBattery => {
+                self.tired = self.tired.max(0.6);
+                pose(self, "sleepy", 6.0);
+            }
+            Event::DyingBattery => {
+                self.squash_v += 5.0;
+                pose(self, "cover", 7.0);
+            }
+            Event::Charging => {
+                self.joy = (self.joy + 0.4).min(1.0);
+                self.tired = (self.tired - 0.4).max(0.0);
+                self.squash_v += 4.0;
+                pose(self, "happy", 5.0);
+            }
+            Event::FullBattery => pose(self, "dance", 5.0),
             _ => {}
         }
-        let urgent = matches!(e, Event::Back | Event::LowBattery | Event::AiDone | Event::AiAsks | Event::CallStart | Event::ShareStart);
+        let urgent = matches!(e, Event::Back | Event::LowBattery | Event::DyingBattery | Event::Charging | Event::AiDone | Event::AiAsks | Event::CallStart | Event::ShareStart);
         let topic = if matches!(e, Event::Game(_)) && pack.lines(e.topic()).is_empty() { "game" } else { e.topic() };
         self.say(pack, topic, urgent);
     }
@@ -668,7 +703,7 @@ impl Brain {
         self.life.digest(dt);
         self.wobble(dt);
         // His monitor is gone, or a fullscreen game took it. Jump to another one!
-        let busy = matches!(self.doing, Doing::Held | Doing::Hop(_));
+        let busy = matches!(self.doing, Doing::Held | Doing::Hop(_) | Doing::Fetch(..));
         if !busy && !w.areas.iter().any(|a| self.x >= a.l - 1.0 && self.x <= a.r + 1.0 && self.y > a.t - w.size * 5.0 && self.y <= a.b + 2.0) {
             self.start_hop(w);
             self.say(pack, "hop", true);
@@ -683,6 +718,7 @@ impl Brain {
         self.smell(w);
         match self.doing {
             Doing::Seek => self.seek(dt, w, pack),
+            Doing::Fetch(trip, wide) => self.fetching(trip, wide, dt, w, pack),
             Doing::Drag(id, grip, left) => self.drag(id, grip, left - dt, dt, w, pack),
             Doing::Eat(left) if left > dt => self.doing = Doing::Eat(left - dt),
             Doing::Eat(_) => self.set(Doing::Pose("idle", 1.0)),
@@ -779,8 +815,8 @@ impl Brain {
             Doing::Held => "held",
             Doing::Chase(_) | Doing::Carry(_) | Doing::Seek | Doing::Run(_) => "steal",
             Doing::Eat(_) => "eat",
-            Doing::Drag(_, Grip::Pull, _) => "walk",
-            Doing::Drag(..) => "steal",
+            Doing::Drag(_, Grip::Pull, _) | Doing::Fetch(Trip::Out, _) => "walk",
+            Doing::Drag(..) | Doing::Fetch(..) => "steal",
         };
         if name != self.move_name {
             self.move_name = name;
@@ -1165,6 +1201,65 @@ impl Brain {
         self.drag_to = to;
         self.push_win = Some((id, to, r.t));
         self.doing = Doing::Drag(id, grip, left);
+    }
+
+    // ---- pictures ----
+
+    /// Go and get a picture. False when he has something better to do.
+    pub fn fetch(&mut self, wide: f64, w: &World, pack: &Pack) -> bool {
+        let Some(a) = w.nearest_area(self.x, self.y - 1.0) else { return false };
+        if !self.is_calm() || self.ground.is_some() || (a.b - self.y).abs() > 6.0 {
+            return false;
+        }
+        self.right = self.x > (a.l + a.r) / 2.0;
+        self.set(Doing::Fetch(Trip::Out, wide));
+        self.say(pack, "fetch", true);
+        true
+    }
+
+    pub fn is_fetching(&self) -> bool {
+        matches!(self.doing, Doing::Fetch(..))
+    }
+
+    /// The left side of the picture he is pushing.
+    pub fn pushing(&self, w: &World, pack: &Pack) -> Option<f64> {
+        let Doing::Fetch(Trip::Back, wide) = self.doing else { return None };
+        let reach = pack.wall_offset() * w.size;
+        Some(if self.right { self.x + reach } else { self.x - reach - wide })
+    }
+
+    fn fetching(&mut self, trip: Trip, wide: f64, dt: f64, w: &World, pack: &Pack) {
+        let Some(a) = w.nearest_area(self.x, self.y - 1.0) else { return };
+        self.y = a.b;
+        let dir = if self.right { 1.0 } else { -1.0 };
+        match trip {
+            Trip::Out => {
+                self.x += dir * RUN * 0.6 * w.scale * dt;
+                let edge = if self.right { a.r } else { a.l };
+                if (self.x - edge) * dir > w.size * 0.6 {
+                    // Far enough away that the picture is still outside too.
+                    self.x = edge + dir * (wide + (pack.wall_offset() + 0.1) * w.size);
+                    self.right = !self.right;
+                    self.set(Doing::Fetch(Trip::Back, wide));
+                }
+            }
+            Trip::Back => {
+                let edge = if self.right { a.l } else { a.r };
+                // The screen can get smaller while he is away.
+                let far = wide + (pack.wall_offset() + 0.1) * w.size;
+                if (edge - self.x) * dir > far {
+                    self.x = edge - dir * far;
+                }
+                let heave = 0.35 + 1.3 * (self.now * 8.0).sin().abs();
+                self.x += dir * WALK * 2.2 * heave * w.scale * dt;
+                if (self.x - edge) * dir > w.size * 0.45 {
+                    self.joy = (self.joy + 0.3).min(1.0);
+                    self.bored *= 0.4;
+                    self.set(Doing::Pose("happy", 3.0));
+                    self.say(pack, "gift", true);
+                }
+            }
+        }
     }
 
     // ---- snacks ----

@@ -34,6 +34,7 @@ pub struct Senses {
     keys: f64,
     away: bool,
     next: HashMap<&'static str, f64>,
+    charging: Option<bool>,
     pub ai: AiWatch,
 }
 
@@ -145,6 +146,7 @@ impl Senses {
             keys: 0.0,
             away: false,
             next: HashMap::new(),
+            charging: None,
             ai: AiWatch::default(),
         }
     }
@@ -185,6 +187,23 @@ impl Senses {
         None
     }
 
+    fn battery(&mut self, b: Battery) -> Option<Event> {
+        // A loose cable goes in and out all the time.
+        if self.charging.replace(b.charging) == Some(false) && b.charging && self.once("charging", 3.0) {
+            return Some(Event::Charging);
+        }
+        if b.charging {
+            // Full is only news after charging, and not every time it drops to 99.
+            let full = b.percent >= 100 && self.next.contains_key("charging") && self.once("full", 240.0);
+            return full.then_some(Event::FullBattery);
+        }
+        if b.percent <= 8 && self.once("dying", 12.0) {
+            self.next.insert("battery", self.now + 12.0 * 60.0);
+            return Some(Event::DyingBattery);
+        }
+        (b.percent <= 20 && self.once("battery", 20.0)).then_some(Event::LowBattery)
+    }
+
     /// Called about once a second.
     pub fn slow(&mut self, front: &Front, battery: Option<Battery>, clock: Clock, windows: usize) -> Option<Event> {
         if front.app != self.app {
@@ -195,8 +214,8 @@ impl Senses {
         if self.away {
             return None;
         }
-        if battery.is_some_and(|b| !b.charging && b.percent <= 20) && self.once("battery", 20.0) {
-            return Some(Event::LowBattery);
+        if let Some(e) = battery.and_then(|b| self.battery(b)) {
+            return Some(e);
         }
         // Wait a few seconds, so quick switches between apps do not set him off.
         if !self.app_told && self.now - self.app_since > 4.0 {

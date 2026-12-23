@@ -18,11 +18,13 @@ pub struct Settings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub discord: Option<bool>,
     pub hide_in_fullscreen: bool,
+    /// He may bring pictures. Only on phones, and off until the user turns it on.
+    pub pictures: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { pack: "migood".into(), second: String::new(), size: "normal".into(), steal_mouse: true, drag_windows: true, react: true, watch_ai: true, bouncy: false, discord: None, hide_in_fullscreen: true }
+        Self { pack: "migood".into(), second: String::new(), size: "normal".into(), steal_mouse: true, drag_windows: true, react: true, watch_ai: true, bouncy: false, discord: None, hide_in_fullscreen: true, pictures: false }
     }
 }
 

@@ -7,7 +7,7 @@ use crate::{
 };
 use jni::{
     objects::{JClass, JString},
-    sys::{jbyteArray, jfloat, jfloatArray, jint, jstring},
+    sys::{jboolean, jbyteArray, jfloat, jfloatArray, jint, jstring},
     JNIEnv,
 };
 use std::{path::Path, ptr::null_mut, sync::Mutex};
@@ -46,8 +46,8 @@ pub extern "system" fn Java_com_migood_grumble_Core_open(mut env: JNIEnv, _: JCl
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_migood_grumble_Core_screen(_: JNIEnv, _: JClass, l: jint, t: jint, r: jint, b: jint, scale: jfloat) {
-    with(|p| p.screen(Rect::new(l.into(), t.into(), r.into(), b.into()), scale.into()));
+pub extern "system" fn Java_com_migood_grumble_Core_screen(_: JNIEnv, _: JClass, l: jint, t: jint, r: jint, b: jint, scale: jfloat, keyboard: jboolean) {
+    with(|p| p.screen(Rect::new(l.into(), t.into(), r.into(), b.into()), scale.into(), keyboard != 0));
 }
 
 /// Returns: the wait in milliseconds, how many gremlins, 11 numbers for each of them, and
@@ -129,6 +129,38 @@ pub extern "system" fn Java_com_migood_grumble_Core_get(mut env: JNIEnv, _: JCla
     let name = text(&mut env, &name);
     let value = with(|p| p.get(&name)).unwrap_or_default();
     env.new_string(value).map_or(null_mut(), |s| s.into_raw())
+}
+
+/// Asks him to get a picture of this size. False if he has no time.
+#[no_mangle]
+pub extern "system" fn Java_com_migood_grumble_Core_fetch(_: JNIEnv, _: JClass, wide: jint, tall: jint) -> jboolean {
+    with(|p| p.fetch(wide.into(), tall.into())).unwrap_or(false).into()
+}
+
+/// The left and top of the picture he brought, or null when it is gone.
+#[no_mangle]
+pub extern "system" fn Java_com_migood_grumble_Core_gift(env: JNIEnv, _: JClass) -> jfloatArray {
+    let Some((x, y)) = with(|p| p.gift()).flatten() else { return null_mut() };
+    let Ok(a) = env.new_float_array(2) else { return null_mut() };
+    let _ = env.set_float_array_region(&a, 0, &[x as f32, y as f32]);
+    a.into_raw()
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_migood_grumble_Core_moveGift(_: JNIEnv, _: JClass, x: jfloat, y: jfloat, held: jboolean) {
+    with(|p| p.move_gift(x.into(), y.into(), held != 0));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_migood_grumble_Core_closeGift(_: JNIEnv, _: JClass) {
+    with(Phone::close_gift);
+}
+
+/// "pack, move, picture, words" of one of his own drawings, with a line break between them.
+#[no_mangle]
+pub extern "system" fn Java_com_migood_grumble_Core_drawing(env: JNIEnv, _: JClass) -> jstring {
+    let text = with(|p| p.drawing()).map(|(pack, the_move, i, words)| format!("{pack}\n{the_move}\n{i}\n{words}")).unwrap_or_default();
+    env.new_string(text).map_or(null_mut(), |s| s.into_raw())
 }
 
 #[no_mangle]

@@ -2,6 +2,8 @@ package com.migood.grumble;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Typeface;
@@ -13,6 +15,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.MediaStore;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
@@ -33,11 +36,14 @@ import java.util.List;
 
 /** His settings. */
 public final class MainActivity extends Activity {
-    private static final int INK = 0xFF26222E, SOFT = 0xFF6B6472, RED = 0xFFC8553D, PAPER = 0xFFFFFFFF;
+    private static final int INK = 0xFF26222E, SOFT = 0xFF6B6472, RED = 0xFFC8553D, PAPER = 0xFFFFFFFF, PICK = 7;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private LinearLayout page, foods;
-    private TextView status, help;
+    private TextView status, help, photos;
+    private LinearLayout pictures;
+    private Button bring, forget;
+    private boolean copying;
     private Button main, info;
 
     @Override protected void onCreate(Bundle b) {
@@ -95,16 +101,26 @@ public final class MainActivity extends Activity {
         header("Size");
         choose("size", pairs("small\tSmall\nnormal\tNormal\nbig\tBig"));
 
-        Switch bouncy = new Switch(this);
-        bouncy.setText("Extra bouncy");
-        bouncy.setTextSize(17);
-        bouncy.setTextColor(INK);
-        bouncy.setPadding(0, dp(22), 0, dp(8));
-        bouncy.setChecked(Core.get("bouncy").equals("true"));
-        bouncy.setOnCheckedChangeListener((v, on) -> Core.set("bouncy", String.valueOf(on)));
-        page.addView(bouncy);
-        text("Tap him to pet him. Hold him to pick him up, then throw him! He only knows the time and how full your battery is. "
-                + "He can't see your screen or your other apps, and he has no internet.", 14, SOFT);
+        header("Pictures");
+        text("He goes and gets a picture, and pushes it onto your screen. He has his own drawings, and photos only if you pick them for him. "
+                + "He gets small copies that stay on this phone, and he can't see the rest.", 14, SOFT);
+        toggle("Let him bring pictures", "pictures", on -> refresh());
+        pictures = new LinearLayout(this);
+        pictures.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout whole = page;
+        whole.addView(pictures);
+        page = pictures;
+        bring = button("Bring one now", PAPER, INK, v -> startService(new Intent(this, GremlinService.class).setAction(GremlinService.FETCH)));
+        button("Pick photos for him", PAPER, INK, v -> pick());
+        forget = button("Take his photos away", PAPER, INK, v -> { Pictures.forget(this); refresh(); });
+        photos = text("", 14, SOFT);
+        page = whole;
+
+        header("More");
+        toggle("Talk about the battery and the time", "react", on -> {});
+        toggle("Extra bouncy", "bouncy", on -> {});
+        text("Tap him to pet him. Hold him to pick him up, then throw him! With the keyboard open he sits on top of it. He only knows the time, how full your battery is and how tall the keyboard is. "
+                + "He can't see your screen, what you type or your other apps, and he has no internet.", 14, SOFT);
     }
 
     @Override protected void onResume() {
@@ -129,8 +145,48 @@ public final class MainActivity extends Activity {
             foods.getChildAt(i).setEnabled(here);
             foods.getChildAt(i).setAlpha(here ? 1 : 0.4f);
         }
+        boolean brings = Core.get("pictures").equals("true");
+        int n = Pictures.photos(this).length;
+        pictures.setVisibility(brings ? View.VISIBLE : View.GONE);
+        bring.setEnabled(here);
+        bring.setAlpha(here ? 1 : 0.4f);
+        forget.setVisibility(n > 0 ? View.VISIBLE : View.GONE);
+        String say = copying ? "Copying..." : n == 0 ? "He only has his own drawings." : "He has " + n + (n == 1 ? " photo" : " photos") + " from you (" + Pictures.MOST + " at most).";
+        if (!say.contentEquals(photos.getText())) photos.setText(say);
         handler.removeCallbacksAndMessages(null);
         handler.postDelayed(this::refresh, 700);
+    }
+
+    /** Android's own photo picker. We only get the photos that were picked there. */
+    private void pick() {
+        Intent i;
+        if (Build.VERSION.SDK_INT >= 33) {
+            i = new Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*")
+                    .putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, Math.min(Pictures.MOST, MediaStore.getPickImagesMaxLimit()));
+        } else {
+            i = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE)
+                    .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        }
+        try {
+            startActivityForResult(i, PICK);
+        } catch (ActivityNotFoundException e) {
+            photos.setText("This phone has no photo picker.");
+        }
+    }
+
+    @Override protected void onActivityResult(int what, int result, Intent i) {
+        super.onActivityResult(what, result, i);
+        if (what != PICK || result != RESULT_OK || i == null) return;
+        List<Uri> picked = new ArrayList<>();
+        ClipData many = i.getClipData();
+        if (many != null) for (int n = 0; n < many.getItemCount(); n++) picked.add(many.getItemAt(n).getUri());
+        else if (i.getData() != null) picked.add(i.getData());
+        copying = true;
+        refresh();
+        new Thread(() -> {
+            for (Uri u : picked) Pictures.keep(getApplicationContext(), u);
+            runOnUiThread(() -> { copying = false; if (!isDestroyed()) refresh(); });
+        }).start();
     }
 
     /** The big button. */
@@ -199,6 +255,19 @@ public final class MainActivity extends Activity {
         p.setMargins(0, dp(14), 0, 0);
         page.addView(b, p);
         return b;
+    }
+
+    private interface Told { void now(boolean on); }
+
+    private void toggle(String words, String setting, Told told) {
+        Switch s = new Switch(this);
+        s.setText(words);
+        s.setTextSize(17);
+        s.setTextColor(INK);
+        s.setPadding(0, dp(12), 0, dp(8));
+        s.setChecked(Core.get(setting).equals("true"));
+        s.setOnCheckedChangeListener((v, on) -> { Core.set(setting, String.valueOf(on)); told.now(on); });
+        page.addView(s);
     }
 
     private void choose(String setting, List<String[]> options) {

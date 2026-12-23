@@ -11,6 +11,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.graphics.Insets;
 import android.graphics.PixelFormat;
 import android.graphics.Point;
@@ -36,7 +37,7 @@ import java.util.List;
 
 /** Keeps him walking over the other apps. */
 public final class GremlinService extends Service {
-    static final String HIDE = "hide", FEED = "feed";
+    static final String HIDE = "hide", FEED = "feed", FETCH = "fetch";
     static boolean running;
     /** Makes him take his next step right now, when a finger wants something. */
     static Runnable hurry = () -> {};
@@ -110,7 +111,11 @@ public final class GremlinService extends Service {
     private LayoutParams snackAt;
     private String snackPicture = "";
     private boolean awake, waiting, resting;
-    private long last;
+    private long last, lookedAt;
+    private GiftView gift;
+    private LayoutParams giftAt;
+    /** Seconds that he is awake until he brings the next picture. */
+    private float nextGift = 90 + (float) Math.random() * 90;
     private int battery = -1, charging;
 
     private final BroadcastReceiver news = new BroadcastReceiver() {
@@ -171,6 +176,7 @@ public final class GremlinService extends Service {
         String what = i == null ? null : i.getAction();
         if (HIDE.equals(what)) stopSelf();
         else if (FEED.equals(what)) Core.feed(i.getStringExtra(FEED));
+        else if (FETCH.equals(what)) nextGift = 0;
         return START_STICKY;
     }
 
@@ -183,6 +189,8 @@ public final class GremlinService extends Service {
             pets.forEach(Pet::remove);
             pets.clear();
             if (snack != null) windows.removeView(snack);
+            if (gift != null) windows.removeView(gift);
+            Core.closeGift();
             unregisterReceiver(news);
             getSystemService(DisplayManager.class).unregisterDisplayListener(turns);
             Core.save();
@@ -266,14 +274,22 @@ public final class GremlinService extends Service {
         windows.updateViewLayout(v, at);
     }
 
-    /** The part of the screen between the status bar and the buttons at the bottom. */
+    /**
+     * The part of the screen between the status bar and the buttons at the bottom, or the keyboard.
+     * Android only says how tall the keyboard is, never what is typed.
+     */
     private void measure() {
         float scale = context.getResources().getDisplayMetrics().density;
+        boolean keyboard = false;
+        lookedAt = System.nanoTime();
         if (Build.VERSION.SDK_INT >= 30) {
             android.view.WindowMetrics m = windows.getMaximumWindowMetrics();
-            Insets i = m.getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            WindowInsets all = m.getWindowInsets();
+            Insets i = all.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            int keys = all.isVisible(WindowInsets.Type.ime()) ? all.getInsets(WindowInsets.Type.ime()).bottom : 0;
+            keyboard = keys > i.bottom;
             area.set(m.getBounds());
-            area.set(area.left + i.left, area.top + i.top, area.right - i.right, area.bottom - i.bottom);
+            area.set(area.left + i.left, area.top + i.top, area.right - i.right, area.bottom - Math.max(i.bottom, keys));
         } else {
             // getSize leaves out the buttons, but not the status bar.
             Point p = new Point();
@@ -281,7 +297,7 @@ public final class GremlinService extends Service {
             int id = getResources().getIdentifier("status_bar_height", "dimen", "android");
             area.set(0, id > 0 ? getResources().getDimensionPixelSize(id) : 0, p.x, p.y);
         }
-        Core.screen(area.left, area.top, area.right, area.bottom, scale);
+        Core.screen(area.left, area.top, area.right, area.bottom, scale, keyboard);
     }
 
     private void wake() {
@@ -316,6 +332,8 @@ public final class GremlinService extends Service {
         long now = System.nanoTime();
         float seconds = (now - last) / 1e9f;
         last = now;
+        // Nobody tells a floating app that the keyboard opened, so he looks a few times a second.
+        if (now - lookedAt > 200_000_000L) measure();
         Calendar c = Calendar.getInstance();
         float[] a = Core.tick(seconds, c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE), c.get(Calendar.MONTH) + 1,
                 c.get(Calendar.DAY_OF_MONTH), battery, charging);
@@ -334,7 +352,36 @@ public final class GremlinService extends Service {
             at += 11;
         }
         showSnack(a, at);
-        plan((long) a[0]);
+        showGift(seconds);
+        plan(Math.min(200, (long) a[0]));
+    }
+
+    private void showGift(float seconds) {
+        if (gift == null) {
+            nextGift -= seconds;
+            if (nextGift > 0) return;
+            nextGift = 5; // try again soon if he is busy now
+            if (!Core.get("pictures").equals("true")) return;
+            Bitmap b = Pictures.next(this, context.getResources().getDisplayMetrics().density);
+            if (!Core.fetch(b.getWidth(), b.getHeight())) return;
+            gift = new GiftView(context, b);
+            giftAt = floating(true);
+            giftAt.setTitle("His picture");
+            giftAt.width = b.getWidth();
+            giftAt.height = b.getHeight();
+            giftAt.x = giftAt.y = -9999;
+            windows.addView(gift, giftAt);
+        }
+        float[] at = Core.gift();
+        if (at == null) {
+            windows.removeView(gift);
+            gift = null;
+            nextGift = 240 + (float) Math.random() * 300;
+            return;
+        }
+        gift.left = Math.round(at[0]);
+        gift.top = Math.round(at[1]);
+        move(gift, giftAt, gift.left, gift.top, gift.wide(), gift.tall());
     }
 
     private void showSnack(float[] a, int at) {

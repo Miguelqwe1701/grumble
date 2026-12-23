@@ -65,8 +65,29 @@ pub struct Facts {
     pub battery: Option<Battery>,
 }
 
+/// A picture he brings. It lies on the screen until it is closed or gets old.
+struct Gift {
+    who: usize,
+    /// He has let go of it.
+    here: bool,
+    /// A finger holds it.
+    held: bool,
+    x: f64,
+    y: f64,
+    wide: f64,
+    tall: f64,
+    left: f64,
+}
+
+/// A picture goes away by itself after this many seconds.
+const GIFT_SECS: f64 = 45.0;
+
 pub struct Phone {
     home: Home,
+    gift: Option<Gift>,
+    /// How long the keyboard has been open, or None.
+    keyboard: Option<f64>,
+    typing_wait: f64,
     dir: PathBuf,
     duo: Duo,
     senses: Senses,
@@ -89,11 +110,13 @@ impl Phone {
         home.move_in(&id, pack, id.clone());
         let second = home.settings.second.clone();
         home.set_second(&second, &dir.join("packs"));
-        Self { home, dir: dir.into(), duo: Duo::new(), senses: Senses::new(), fingers: [None; 2], t_save: 60.0, t_slow: 0.0 }
+        Self { home, gift: None, keyboard: None, typing_wait: 0.0, dir: dir.into(), duo: Duo::new(), senses: Senses::new(), fingers: [None; 2], t_save: 60.0, t_slow: 0.0 }
     }
 
     /// The part of the screen he may use, and how many pixels are in one normal one.
-    pub fn screen(&mut self, area: Rect, scale: f64) {
+    /// With the keyboard open it ends at the top of that.
+    pub fn screen(&mut self, area: Rect, scale: f64, keyboard: bool) {
+        self.keyboard = keyboard.then(|| self.keyboard.unwrap_or(0.0));
         self.home.world.areas = vec![area];
         self.home.gremlins.iter_mut().for_each(|g| g.scale = scale);
         self.home.world.scale = scale;
@@ -137,6 +160,8 @@ impl Phone {
             h.serve();
         }
         h.together(dt, &mut self.duo);
+        let sliding = self.carry(dt);
+        self.typing(dt);
 
         self.t_save -= dt;
         if self.t_save <= 0.0 {
@@ -145,7 +170,104 @@ impl Phone {
         }
         let h = &self.home;
         let wait = h.gremlins.iter().map(|g| g.brain.next_tick_ms()).min().unwrap_or(100);
-        if h.snack.is_some() { wait.min(16) } else { wait }
+        if h.snack.is_some() || sliding { wait.min(16) } else { wait }
+    }
+
+    /// The keyboard is his floor now, so typing shakes him.
+    fn typing(&mut self, dt: f64) {
+        self.typing_wait -= dt;
+        let Some(open) = &mut self.keyboard else { return };
+        *open += dt;
+        if *open > 12.0 && self.typing_wait <= 0.0 && self.home.settings.react {
+            self.typing_wait = 600.0;
+            self.home.tell(brain::Event::Typing);
+        }
+    }
+
+    // ---- pictures ----
+
+    /// Send somebody to get a picture of this size. False if nobody has time.
+    pub fn fetch(&mut self, wide: f64, tall: f64) -> bool {
+        if self.gift.is_some() || self.keyboard.is_some() || !self.home.settings.pictures {
+            return false;
+        }
+        for who in 0..self.home.gremlins.len() {
+            self.home.world_of(who);
+            let him = &mut self.home.gremlins[who];
+            if him.brain.fetch(wide, &self.home.world, &him.pack) {
+                self.gift = Some(Gift { who, here: false, held: false, x: -9999.0, y: 0.0, wide, tall, left: GIFT_SECS });
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Moves the picture along. True while it is moving.
+    fn carry(&mut self, dt: f64) -> bool {
+        let Some(who) = self.gift.as_ref().map(|g| g.who) else { return false };
+        if who >= self.home.gremlins.len() {
+            self.gift = None;
+            return false;
+        }
+        self.home.world_of(who);
+        let (w, him) = (&self.home.world, &self.home.gremlins[who]);
+        let (Some(a), Some(g)) = (w.areas.first(), &mut self.gift) else { return false };
+        if !g.here {
+            if let Some(x) = him.brain.pushing(w, &him.pack) {
+                (g.x, g.y) = (x, a.b - g.tall);
+                return true;
+            }
+            if him.brain.is_fetching() {
+                return false; // still on his way
+            }
+            if g.x < -9000.0 {
+                self.gift = None; // he never got it
+                return false;
+            }
+            g.here = true;
+        }
+        if g.held {
+            return false;
+        }
+        g.left -= dt;
+        if g.left <= 0.0 {
+            self.gift = None;
+            return false;
+        }
+        // Keep it on the screen, also when the keyboard opens.
+        let to = (g.x.min(a.r - g.wide).max(a.l), g.y.min(a.b - g.tall).max(a.t));
+        let k = 1.0 - (-dt * 12.0).exp();
+        g.x += (to.0 - g.x) * k;
+        g.y += (to.1 - g.y) * k;
+        (to.0 - g.x).abs() + (to.1 - g.y).abs() > 1.0
+    }
+
+    /// Where the picture is, once he is back with it.
+    pub fn gift(&self) -> Option<(f64, f64)> {
+        self.gift.as_ref().map(|g| (g.x, g.y))
+    }
+
+    /// A finger moves the picture. `held` is false when it lets go.
+    pub fn move_gift(&mut self, x: f64, y: f64, held: bool) {
+        if let Some(g) = self.gift.as_mut().filter(|g| g.here) {
+            (g.x, g.y, g.held) = (x, y, held);
+            // They like it, so it stays longer.
+            g.left = g.left.max(120.0);
+        }
+    }
+
+    pub fn close_gift(&mut self) {
+        self.gift = None;
+    }
+
+    /// One of his own drawings: the pack, the move and picture in it, and the words below.
+    pub fn drawing(&self) -> (u32, usize, usize, String) {
+        const POSES: [&str; 7] = ["happy", "dance", "angry", "sit", "nap", "juggle", "game"];
+        let g = &self.home.gremlins[fastrand::usize(..self.home.gremlins.len())];
+        let pose = POSES[fastrand::usize(..POSES.len())];
+        let lines = g.pack.lines("note");
+        let words = if lines.is_empty() { String::new() } else { lines[fastrand::usize(..lines.len())].clone() };
+        (g.pack_no, pack::MOVES.iter().position(|m| m.0 == pose).unwrap_or(0), 0, words)
     }
 
     pub fn shots(&self) -> Vec<Shot> {
@@ -232,6 +354,8 @@ impl Phone {
             "second" => h.set_second(value, &packs),
             "size" => h.settings.size = value.into(),
             "bouncy" => h.settings.bouncy = value == "true",
+            "react" => h.settings.react = value == "true",
+            "pictures" => h.settings.pictures = value == "true",
             _ => return,
         }
         if h.gremlins.len() < 2 {
@@ -248,6 +372,8 @@ impl Phone {
             "second" => s.second.clone(),
             "size" => s.size.clone(),
             "bouncy" => s.bouncy.to_string(),
+            "react" => s.react.to_string(),
+            "pictures" => s.pictures.to_string(),
             // Lists have one thing per line.
             "status" => self.home.status().join("\n"),
             "packs" => pack::list(&self.dir.join("packs")).iter().map(|(id, name)| format!("{id}\t{name}")).collect::<Vec<_>>().join("\n"),
@@ -272,7 +398,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("grumble-phone-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let mut p = Phone::open(&dir);
-        p.screen(Rect::new(0.0, 80.0, 1080.0, 2280.0), 2.6);
+        p.screen(Rect::new(0.0, 80.0, 1080.0, 2280.0), 2.6, false);
         p
     }
 
@@ -291,7 +417,7 @@ mod tests {
         }
         assert!(highest < 2000.0, "he never climbed anything");
         // Turn the phone on its side.
-        p.screen(Rect::new(80.0, 0.0, 2280.0, 1000.0), 2.6);
+        p.screen(Rect::new(80.0, 0.0, 2280.0, 1000.0), 2.6, false);
         for _ in 0..60 * 20 {
             p.tick(0.016, FACTS);
         }
@@ -328,5 +454,75 @@ mod tests {
         assert!(life.throws == 1 && life.pets > 0 && life.meals == 1);
         p.save();
         assert_eq!(Phone::open(&p.dir).home.gremlins[0].brain.life.meals, 1);
+    }
+
+    #[test]
+    fn sits_on_the_keyboard_and_comes_down_after() {
+        for _ in 0..8 {
+            let mut p = phone("keys");
+            for _ in 0..60 * 8 {
+                p.tick(0.016, FACTS);
+            }
+            p.screen(Rect::new(0.0, 80.0, 1080.0, 1400.0), 2.6, true);
+            for k in 0..60 * 40 {
+                p.tick(0.016, FACTS);
+                let s = &p.shots()[0];
+                assert!(k < 60 * 2 || s.y <= 1402.0, "he is on the keys: {s:?}");
+            }
+            p.screen(Rect::new(0.0, 80.0, 1080.0, 2280.0), 2.6, false);
+            let mut lowest = 0.0f64;
+            for _ in 0..60 * 60 {
+                p.tick(0.016, FACTS);
+                lowest = lowest.max(p.shots()[0].y);
+            }
+            assert!(lowest > 2270.0, "he stayed up there");
+        }
+    }
+
+    #[test]
+    fn brings_a_picture_only_when_allowed() {
+        let mut p = phone("gift");
+        let step = |p: &mut Phone, n: usize| (0..n).for_each(|_| { p.tick(0.016, FACTS); });
+        step(&mut p, 600);
+        assert!((0..600).all(|_| { step(&mut p, 1); !p.fetch(440.0, 520.0) }), "nobody said yes");
+        p.set("pictures", "true");
+        assert!((0..60 * 200).any(|_| { step(&mut p, 1); p.fetch(440.0, 520.0) }), "he never had time");
+        let mut seen_moving = false;
+        for _ in 0..60 * 20 {
+            step(&mut p, 1);
+            seen_moving |= p.gift().is_some_and(|g| (0.0..640.0).contains(&g.0));
+        }
+        assert!(seen_moving);
+        let g = p.gift().expect("it lies there");
+        assert!(g.0 >= -1.0 && g.0 <= 641.0 && (g.1 - 1760.0).abs() < 2.0, "{g:?}");
+        let s = &p.shots()[0];
+        assert!((0.0..=1080.0).contains(&s.x), "he is back too");
+        p.move_gift(300.0, 300.0, true);
+        p.move_gift(300.0, 300.0, false);
+        step(&mut p, 60);
+        assert_eq!(p.gift(), Some((300.0, 300.0)));
+        // It goes away by itself.
+        step(&mut p, 60 * 140);
+        assert!(p.gift().is_none());
+        assert!(!p.drawing().3.is_empty());
+    }
+
+    #[test]
+    fn cares_about_the_battery() {
+        let mut p = phone("battery");
+        let mut say = |percent, charging| {
+            let facts = Facts { battery: Some(Battery { percent, charging }), ..FACTS };
+            let mut said = Vec::new();
+            for _ in 0..60 * 12 {
+                p.tick(0.016, facts);
+                said.extend(p.words(0));
+            }
+            let pack = &p.home.gremlins[0].pack;
+            ["battery", "battery_empty", "charging"].map(|t| pack.lines(t).iter().any(|l| said.contains(l)))
+        };
+        assert_eq!(say(60, false), [false; 3]);
+        assert_eq!(say(18, false), [true, false, false]);
+        assert_eq!(say(7, false), [false, true, false]);
+        assert_eq!(say(7, true), [false, false, true]);
     }
 }

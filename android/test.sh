@@ -33,6 +33,45 @@ sleep 1; press "Wake him up"; sleep 1.5; shot 2-awake; sleep 3; shot 3-later
 [ -n "$(him)" ] && ok "he is on the screen: $(him | tr '\n' ';')" || bad "he is not on the screen"
 adb shell dumpsys window windows | grep -A12 "Grumble}" | grep -q NO_MOVE_ANIMATION && ok "no sliding" || bad "Android slides his window"
 press pizza; sleep 0.6; shot 4-pizza; sleep 2.5; shot 5-eating; sleep 5; shot 6-after
+
+# He may only bring pictures after a yes.
+adb shell input swipe 540 1500 540 400 400; sleep 1.5
+[ -z "$(find_it 'Bring one now')" ] && ok "pictures are off at first" || bad "pictures are on without asking"
+press "Let him bring pictures"; sleep 1.5; adb shell input swipe 540 1500 540 900 400; sleep 1; shot 20-pictures
+gift() { adb shell dumpsys window windows | awk '/Window #/{on=/His picture/} on&&/ frame=| mFrame=/{print}' | grep -oE '\[-?[0-9]+,-?[0-9]+\]\[-?[0-9]+,-?[0-9]+\]' | head -1 | tr '][,' '   '; }
+press "Bring one now"; for k in $(seq 40); do sleep 0.7; read -r l t r b <<<"$(gift)"; [ "${l:--9999}" -gt -900 ] && [ "$l" -lt 1080 ] && break; done
+sleep 0.4; shot 21-pushing; sleep 5; shot 22-brought; read -r l t r b <<<"$(gift)"
+[ -n "${b:-}" ] && [ "$l" -ge -3 ] && [ "$r" -le 1083 ] && ok "he brought a picture: $l $t $r $b" || bad "no picture: $(gift)"
+if [ -n "${b:-}" ]; then
+    adb shell input swipe $(((l+r)/2)) $(((t+b)/2)) 540 900 500; sleep 1; read -r l t r b <<<"$(gift)"; [ "$t" -lt 1300 ] && ok "moved the picture" || bad "it did not move: $l $t"
+    adb shell input tap $((r-44)) $((t+44)); sleep 1; [ -z "$(gift)" ] && ok "closed the picture" || bad "the X does not work"
+fi
+# Give him a photo with Android's picker. The picker looks different on every phone, so this is only a try.
+adb push ../src-tauri/icons/icon.png /sdcard/Pictures/test.png >/dev/null; adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/test.png >/dev/null; sleep 2
+press "Pick photos for him"; sleep 5; shot 23-picker
+at=$(find_it none; python3 -c "
+import re
+for n in re.findall(r'<node [^>]*>',open('$OUT/ui.xml').read()):
+    if re.search(r'content-desc=\"(Photo|Media|Image)[^\"]*(taken|item)',n):
+        a,b,c,d=map(int,re.search(r'bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"',n).groups()); print((a+c)//2,(b+d)//2); break")
+[ -n "$at" ] && adb shell input tap $at; sleep 2; shot 24-picked
+for word in "Add (1)" "Done" "Add" "Add 1"; do at=$(find_it "$word"); [ -n "$at" ] && { adb shell input tap $at; break; }; done; sleep 3; shot 25-photo
+adb shell dumpsys activity top | grep -q "He has 1 photo" ; echo "photos: $(adb shell run-as $APP ls no_backup/pictures 2>&1 | head -2)" >> "$OUT/result.txt"
+
+# The keyboard: he has to stand on it, not on the keys.
+adb shell settings put secure show_ime_with_hard_keyboard 1
+adb shell am start -W -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact >/dev/null; sleep 5
+keys=$(adb shell dumpsys window | grep -oE 'type=ime frame=\[0,[0-9]+\]\[[0-9]+,[0-9]+\] visible(Frame=[^ ]+ visible)?=true' | grep -oE 'frame=\[0,[0-9]+' | head -1 | grep -oE '[0-9]+$')
+sleep 2; shot 30-keyboard; feet=$(him | awk '$4-$2>120{print $4}' | sort -n | tail -1)
+[ -n "$keys" ] && [ "${feet:-9999}" -le $((keys+20)) ] && ok "he is on the keyboard: his feet $feet, the keys start at $keys" || bad "he is on the keys: feet ${feet:-?}, keys ${keys:-not open}"
+sleep 9; shot 31-typing
+adb shell input keyevent BACK; sleep 1; adb shell input keyevent HOME
+for k in $(seq 30); do feet=$(him | awk '$4-$2>120{print $4}' | sort -n | tail -1); [ "${feet:-0}" -gt 2200 ] && break; sleep 1; done
+[ "${feet:-0}" -gt 2200 ] && ok "back on the ground" || bad "he stayed up at ${feet:-?}"
+
+# The battery.
+adb shell dumpsys battery unplug; adb shell dumpsys battery set level 15; sleep 2.5; shot 32-battery
+adb shell dumpsys battery set ac 1; sleep 2.5; shot 33-charging; adb shell dumpsys battery reset
 adb shell input keyevent HOME; sleep 1.5; shot 7-home
 read -r l t r b <<<"$(him | awk '$4-$2>120' | head -1)"
 if [ -n "${b:-}" ]; then

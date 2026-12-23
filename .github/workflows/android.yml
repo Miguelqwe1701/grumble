@@ -34,6 +34,8 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: false
+          cores: 4
+          ram-size: 4096M
           script: ./android/test.sh "$PWD/android/build/test"
       - if: always()
         uses: actions/upload-artifact@v4

@@ -22,6 +22,8 @@ press() { local at; at=$(find_it "$1"); [ -n "$at" ] && adb shell input tap $at 
 # Where his windows are: left top right bottom, one line each.
 him() { adb shell dumpsys window windows | awk '/Window #/{on=/Grumble/} on&&/ frame=| mFrame=/{print}' | grep -oE '(m?[Ff]rame)=\[-?[0-9]+,-?[0-9]+\]\[-?[0-9]+,-?[0-9]+\]' | sed -E 's/.*=\[(-?[0-9]+),(-?[0-9]+)\]\[(-?[0-9]+),(-?[0-9]+)\]/\1 \2 \3 \4/'; }
 
+# The pretend phone is slow at first, and then says so in a big window. Not today.
+adb shell settings put global hide_error_dialogs 1; sleep 15; adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null
 adb install -r build/Grumble.apk || bad install
 adb logcat -c
 adb shell am start -W -n $APP/.MainActivity >/dev/null; sleep 3; shot 1-before

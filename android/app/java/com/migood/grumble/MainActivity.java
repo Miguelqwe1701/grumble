@@ -16,6 +16,7 @@ import android.os.Looper;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.ViewGroup.LayoutParams;
 import android.view.WindowInsets;
 import android.widget.AdapterView;
@@ -208,7 +209,15 @@ public final class MainActivity extends Activity {
             if (o[0].equals(Core.get(setting))) now = names.size();
             names.add(o[1]);
         }
-        ArrayAdapter<String> a = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, names);
+        ArrayAdapter<String> a = new ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, names) {
+            @Override public View getView(int i, View old, ViewGroup in) {
+                TextView t = (TextView) super.getView(i, old, in);
+                t.setTextSize(17);
+                t.setPadding(dp(14), 0, dp(14), 0);
+                t.setCompoundDrawablesWithIntrinsicBounds(0, 0, android.R.drawable.arrow_down_float, 0);
+                return t;
+            }
+        };
         a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         s.setAdapter(a);
         s.setSelection(now);

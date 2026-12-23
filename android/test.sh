@@ -40,6 +40,17 @@ if [ -n "${b:-}" ]; then
     adb shell input swipe $x $y $((x>500?x-300:x+300)) 500 350; sleep 0.25; shot 9-thrown; sleep 0.6; shot 10-flying
 fi
 sleep 4
+# Film a slow drag and a throw, with the finger shown. He has to stay on the finger.
+adb shell settings put system show_touches 1
+film() {
+  adb shell screenrecord --time-limit 7 --size 540x1200 /sdcard/$1.mp4 & sleep 1.5
+  read -r l t r b <<<"$(him | awk '$4-$2>120' | head -1)"; x=$(((l+r)/2)); y=$(((t+b)/2)); to=$((x>540?200:880))
+  adb shell input swipe $x $y $to 900 1500; sleep 1
+  wait $!; adb pull /sdcard/$1.mp4 "$OUT/$1.mp4" >/dev/null || bad "no film $1"
+}
+adb shell settings put global window_animation_scale 1; film drag; sleep 2
+adb shell settings put global window_animation_scale 0; film drag-still; adb shell settings put global window_animation_scale 1
+adb shell settings put system show_touches 0
 adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1
 adb shell am start -W -n $APP/.MainActivity >/dev/null; sleep 5; shot 11-sideways
 # Turn it a few times: he has to be on the screen every time. It is 1080 by 2400.

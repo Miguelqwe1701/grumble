@@ -1,0 +1,16 @@
+info: downloading component rust-std
+[1m[92m   Compiling[0m grumble-phone v0.1.0 (/home/runner/work/grumble/grumble/android)
+[1m[92m    Finished[0m `release` profile [optimized] target(s) in 7.15s
+info: downloading component rust-std
+[1m[92m   Compiling[0m grumble-phone v0.1.0 (/home/runner/work/grumble/grumble/android)
+[1m[92m    Finished[0m `release` profile [optimized] target(s) in 3.45s
+info: downloading component rust-std
+[1m[92m   Compiling[0m grumble-phone v0.1.0 (/home/runner/work/grumble/grumble/android)
+[1m[92m    Finished[0m `release` profile [optimized] target(s) in 2.96s
+Note: Some input files use or override a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): true
+-rw-r--r-- 1 runner runner 13371771 Dec 24 04:42 build/Grumble.apk

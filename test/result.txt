@@ -1,0 +1,17 @@
+ok: he is on the screen: 453 2021 742 2350;
+ok: no sliding
+ok: pictures are off at first
+ok: he brought a picture: 228 1843 659 2337
+ok: moved the picture
+ok: closed the picture
+photos: run-as: package not debuggable: com.migood.grumble
+ok: he is on the keyboard: his feet 1530, the keys start at 1517
+ok: back on the ground
+ok: turned to 1: 1501 701 1790 1030;
+ok: turned to 0: 336 2021 625 2350;
+ok: turned to 1: 1102 701 1391 1030;
+ok: turned to 0: 684 2021 973 2350;
+ok: processor: 53% of one core over 20 seconds
+           TOTAL PSS:    38510            TOTAL RSS:   169584       TOTAL SWAP PSS:        4
+ok: two of them
+ok: hidden

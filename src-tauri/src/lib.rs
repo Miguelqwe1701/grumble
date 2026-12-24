@@ -316,11 +316,12 @@ impl Mover {
         }
         let _ = win.set_position(PhysicalPosition::new(pos.0, pos.1));
     }
-    /// Did the system change his size behind our back?
+    /// Did the system move or resize him behind our back? Games, a screen that wakes up and
+    /// the taskbar can do that, and it would leave him under the floor while he sits still.
     #[cfg_attr(not(windows), allow(unused_variables))]
-    fn wrong_size(&self, size: (u32, u32)) -> bool {
+    fn is_off(&self, pos: (i32, i32), size: (u32, u32)) -> bool {
         #[cfg(windows)]
-        return self.handle.and_then(platform::size_of_window).is_some_and(|real| real != size);
+        return self.handle.and_then(platform::place_of_window).is_some_and(|real| real != (pos, size));
         #[cfg(not(windows))]
         false
     }
@@ -503,7 +504,7 @@ impl View {
             self.clip = true;
             let _ = self.win.set_size(PhysicalSize::new(size.0, size.1));
             self.settle = 0.7;
-        } else if check && self.mover.wrong_size(size) {
+        } else if check && pos == self.pos && self.mover.is_off(pos, size) {
             self.settle = 0.1;
         }
         // The system may move or resize a window when it shows up or changes screens, so

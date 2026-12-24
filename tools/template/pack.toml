@@ -32,6 +32,9 @@ hand = [156, 142]
 # Pick one: "cookie", "pizza", "noodles", "strawberry" or "broccoli"
 favorite = "cookie"
 
+# How wide a hat is on his head, in pixels. Bigger number, bigger hat.
+hat_size = 84
+
 
 # ============================================================
 #  MOVES
@@ -44,6 +47,11 @@ favorite = "cookie"
 #           A bigger number is faster.
 #  loop   = false means: play it once, then stop on the last one.
 #           Leave it out, and the move starts over again.
+#
+#  hat    = where a hat sits, for each picture:
+#           [from the left, from the top, tilt]
+#           Drew a different head? Move these. Or delete the
+#           whole line, and he wears no hat in that move.
 #
 #  Want fewer pictures? Delete some, then change "frames".
 #  Always draw him looking RIGHT. The app flips him for left.

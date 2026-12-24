@@ -1205,26 +1205,30 @@ impl Brain {
 
     // ---- pictures ----
 
-    /// Go and get a picture. Only the phone app does this. False when he has something better to do.
-    #[allow(dead_code)]
+    /// Go and get a picture. False when he has something better to do.
     pub fn fetch(&mut self, wide: f64, w: &World, pack: &Pack) -> bool {
         let Some(a) = w.nearest_area(self.x, self.y - 1.0) else { return false };
         if !self.is_calm() || self.ground.is_some() || (a.b - self.y).abs() > 6.0 {
             return false;
         }
-        self.right = self.x > (a.l + a.r) / 2.0;
+        // He has to leave the screen, so he can't go where the next monitor starts.
+        let open = |x: f64| !w.areas.iter().any(|o| x > o.l && x < o.r && o.t < a.b && o.b > a.t);
+        self.right = match (open(a.l - 2.0), open(a.r + 2.0)) {
+            (true, true) => self.x > (a.l + a.r) / 2.0,
+            (false, true) => true,
+            (true, false) => false,
+            _ => return false,
+        };
         self.set(Doing::Fetch(Trip::Out, wide));
         self.say(pack, "fetch", true);
         true
     }
 
-    #[allow(dead_code)]
     pub fn is_fetching(&self) -> bool {
         matches!(self.doing, Doing::Fetch(..))
     }
 
     /// The left side of the picture he is pushing.
-    #[allow(dead_code)]
     pub fn pushing(&self, w: &World, pack: &Pack) -> Option<f64> {
         let Doing::Fetch(Trip::Back, wide) = self.doing else { return None };
         let reach = pack.wall_offset() * w.size;

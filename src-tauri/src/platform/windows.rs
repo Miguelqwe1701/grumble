@@ -21,7 +21,7 @@ use windows_sys::Win32::{
         WindowsAndMessaging::{
             EnumWindows, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongW, GetWindowRect,
             GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, KillTimer, SetTimer, SetCursorPos, SetWindowPos, GWL_EXSTYLE,
-            GWL_STYLE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, WS_CAPTION, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+            GWL_STYLE, HWND_TOPMOST, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, WS_CAPTION, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
         },
     },
 };
@@ -159,6 +159,12 @@ unsafe extern "system" fn add(h: HWND, out: LPARAM) -> i32 {
 pub fn place(h: isize, (x, y): (i32, i32), (wide, tall): (u32, u32)) {
     let how = SWP_ASYNCWINDOWPOS | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOZORDER;
     unsafe { SetWindowPos(h as HWND, std::ptr::null_mut(), x, y, wide as i32, tall as i32, how) };
+}
+
+/// In front of the other windows that are always on top.
+pub fn raise(h: isize) {
+    let how = SWP_ASYNCWINDOWPOS | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOMOVE | SWP_NOSIZE;
+    unsafe { SetWindowPos(h as HWND, HWND_TOPMOST, 0, 0, 0, 0, how) };
 }
 
 type Job = Box<dyn FnOnce()>;

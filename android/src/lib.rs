@@ -10,6 +10,8 @@ mod call;
 mod duo;
 #[path = "../../src-tauri/src/food.rs"]
 mod food;
+#[path = "../../src-tauri/src/gift.rs"]
+mod gift;
 #[path = "../../src-tauri/src/home.rs"]
 mod home;
 mod java;
@@ -45,6 +47,18 @@ pub struct Shot {
     pub tall: f64,
     /// How far down his feet are in the picture, from 0 to 1.
     pub feet: f64,
+    pub hat: Option<HatShot>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HatShot {
+    /// Its place in `pack::HATS`.
+    pub hat: usize,
+    /// The middle of its brim, and how wide it is, as parts of his picture.
+    pub x: f64,
+    pub y: f64,
+    pub tilt: f64,
+    pub size: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -65,26 +79,8 @@ pub struct Facts {
     pub battery: Option<Battery>,
 }
 
-/// A picture he brings. It lies on the screen until it is closed or gets old.
-struct Gift {
-    who: usize,
-    /// He has let go of it.
-    here: bool,
-    /// A finger holds it.
-    held: bool,
-    x: f64,
-    y: f64,
-    wide: f64,
-    tall: f64,
-    left: f64,
-}
-
-/// A picture goes away by itself after this many seconds.
-const GIFT_SECS: f64 = 45.0;
-
 pub struct Phone {
     home: Home,
-    gift: Option<Gift>,
     /// How long the keyboard has been open, or None.
     keyboard: Option<f64>,
     typing_wait: f64,
@@ -110,7 +106,7 @@ impl Phone {
         home.move_in(&id, pack, id.clone());
         let second = home.settings.second.clone();
         home.set_second(&second, &dir.join("packs"));
-        Self { home, gift: None, keyboard: None, typing_wait: 0.0, dir: dir.into(), duo: Duo::new(), senses: Senses::new(), fingers: [None; 2], t_save: 60.0, t_slow: 0.0 }
+        Self { home, keyboard: None, typing_wait: 0.0, dir: dir.into(), duo: Duo::new(), senses: Senses::new(), fingers: [None; 2], t_save: 60.0, t_slow: 0.0 }
     }
 
     /// The part of the screen he may use, and how many pixels are in one normal one.
@@ -160,7 +156,7 @@ impl Phone {
             h.serve();
         }
         h.together(dt, &mut self.duo);
-        let sliding = self.carry(dt);
+        let sliding = self.home.carry(dt);
         self.typing(dt);
 
         self.t_save -= dt;
@@ -186,88 +182,31 @@ impl Phone {
 
     // ---- pictures ----
 
-    /// Send somebody to get a picture of this size. False if nobody has time.
+    /// Send somebody to get a picture of this size in pixels. False if nobody has time.
     pub fn fetch(&mut self, wide: f64, tall: f64) -> bool {
-        if self.gift.is_some() || self.keyboard.is_some() || !self.home.settings.pictures {
-            return false;
-        }
-        for who in 0..self.home.gremlins.len() {
-            self.home.world_of(who);
-            let him = &mut self.home.gremlins[who];
-            if him.brain.fetch(wide, &self.home.world, &him.pack) {
-                self.gift = Some(Gift { who, here: false, held: false, x: -9999.0, y: 0.0, wide, tall, left: GIFT_SECS });
-                return true;
-            }
-        }
-        false
-    }
-
-    /// Moves the picture along. True while it is moving.
-    fn carry(&mut self, dt: f64) -> bool {
-        let Some(who) = self.gift.as_ref().map(|g| g.who) else { return false };
-        if who >= self.home.gremlins.len() {
-            self.gift = None;
-            return false;
-        }
-        self.home.world_of(who);
-        let (w, him) = (&self.home.world, &self.home.gremlins[who]);
-        let (Some(a), Some(g)) = (w.areas.first(), &mut self.gift) else { return false };
-        if !g.here {
-            if let Some(x) = him.brain.pushing(w, &him.pack) {
-                (g.x, g.y) = (x, a.b - g.tall);
-                return true;
-            }
-            if him.brain.is_fetching() {
-                return false; // still on his way
-            }
-            if g.x < -9000.0 {
-                self.gift = None; // he never got it
-                return false;
-            }
-            g.here = true;
-        }
-        if g.held {
-            return false;
-        }
-        g.left -= dt;
-        if g.left <= 0.0 {
-            self.gift = None;
-            return false;
-        }
-        // Keep it on the screen, also when the keyboard opens.
-        let to = (g.x.min(a.r - g.wide).max(a.l), g.y.min(a.b - g.tall).max(a.t));
-        let k = 1.0 - (-dt * 12.0).exp();
-        g.x += (to.0 - g.x) * k;
-        g.y += (to.1 - g.y) * k;
-        (to.0 - g.x).abs() + (to.1 - g.y).abs() > 1.0
+        let scale = self.home.world.scale;
+        self.keyboard.is_none() && self.home.fetch(wide / scale, tall / scale)
     }
 
     /// Where the picture is, once he is back with it.
     pub fn gift(&self) -> Option<(f64, f64)> {
-        self.gift.as_ref().map(|g| (g.x, g.y))
+        self.home.gift.as_ref().map(|g| (g.x, g.y))
     }
 
     /// A finger moves the picture. `held` is false when it lets go.
     pub fn move_gift(&mut self, x: f64, y: f64, held: bool) {
-        if let Some(g) = self.gift.as_mut().filter(|g| g.here) {
-            (g.x, g.y, g.held) = (x, y, held);
-            // They like it, so it stays longer.
-            g.left = g.left.max(120.0);
-        }
+        self.home.move_gift(x, y, held);
     }
 
     pub fn close_gift(&mut self) {
-        self.gift = None;
+        self.home.gift = None;
     }
 
     /// One of his own drawings: the pack, the move and picture in it, and the words below.
     pub fn drawing(&self) -> (u32, usize, usize, String) {
-        const POSES: [&str; 7] = ["happy", "dance", "angry", "sit", "nap", "juggle", "game"];
         let g = &self.home.gremlins[fastrand::usize(..self.home.gremlins.len())];
-        let pose = POSES[fastrand::usize(..POSES.len())];
-        let lines = g.pack.lines("note");
-        let words = if lines.is_empty() { String::new() } else { lines[fastrand::usize(..lines.len())].clone() };
-        (g.pack_no, pack::MOVES.iter().position(|m| m.0 == pose).unwrap_or(0), 0, words)
+        let (pose, words) = gift::drawing(&g.pack);
+        (g.pack_no, pose, 0, words)
     }
 
     pub fn shots(&self) -> Vec<Shot> {
@@ -275,6 +214,8 @@ impl Phone {
         let one = |g: &home::Gremlin| {
             let (name, frame) = g.brain.frame(&g.pack);
             let (angle, wide, tall) = g.brain.shape();
+            let hat = pack::HATS.iter().position(|k| k.0 == h.settings.hat);
+            let hat = hat.zip(g.pack.find(&name).1.hat(frame)).map(|(hat, [x, y, tilt])| HatShot { hat, x, y, tilt, size: g.pack.hat_size });
             Shot {
                 pack_no: g.pack_no,
                 the_move: pack::MOVES.iter().position(|m| m.0 == name).unwrap_or(0),
@@ -287,6 +228,7 @@ impl Phone {
                 wide,
                 tall,
                 feet: g.pack.feet(),
+                hat,
             }
         };
         h.gremlins.iter().map(one).collect()
@@ -353,6 +295,7 @@ impl Phone {
             "pack" => h.set_first(value, &packs),
             "second" => h.set_second(value, &packs),
             "size" => h.settings.size = value.into(),
+            "hat" => h.set_hat(value),
             "bouncy" => h.settings.bouncy = value == "true",
             "react" => h.settings.react = value == "true",
             "pictures" => h.settings.pictures = value == "true",
@@ -371,12 +314,14 @@ impl Phone {
             "pack" => s.pack.clone(),
             "second" => s.second.clone(),
             "size" => s.size.clone(),
+            "hat" => s.hat.clone(),
             "bouncy" => s.bouncy.to_string(),
             "react" => s.react.to_string(),
             "pictures" => s.pictures.to_string(),
             // Lists have one thing per line.
             "status" => self.home.status().join("\n"),
             "packs" => pack::list(&self.dir.join("packs")).iter().map(|(id, name)| format!("{id}\t{name}")).collect::<Vec<_>>().join("\n"),
+            "hats" => pack::HATS.map(|(id, name)| format!("{id}\t{name}")).join("\n"),
             "foods" => food::FOODS.map(|(id, name)| format!("{id}\t{name}")).join("\n"),
             _ => String::new(),
         }
@@ -477,6 +422,19 @@ mod tests {
             }
             assert!(lowest > 2270.0, "he stayed up there");
         }
+    }
+
+    #[test]
+    fn wears_a_hat() {
+        let mut p = phone("hat");
+        assert!(p.shots()[0].hat.is_none());
+        p.set("hat", "nonsense");
+        assert!(p.get("hat").is_empty());
+        p.set("hat", "crown");
+        assert_eq!(p.shots()[0].hat.unwrap().hat, 2);
+        assert!(p.words(0).is_some(), "he has an opinion about it");
+        p.set("hat", "");
+        assert!(p.shots()[0].hat.is_none());
     }
 
     #[test]

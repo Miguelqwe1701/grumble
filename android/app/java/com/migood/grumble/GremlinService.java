@@ -70,7 +70,8 @@ public final class GremlinService extends Service {
             // It stays big for a moment, because changing the size often makes him lag.
             if (Math.abs(angle) > 1 || Math.abs(tall - 1) > 0.12f) bigUntil = last + 400_000_000L;
             boolean big = last < bigUntil;
-            int wide = Math.round(size * (big ? 1.5f : 0.86f)), high = Math.round(size * (big ? 1.5f : 0.98f));
+            boolean hat = a[from + 11] >= 0;
+            int wide = Math.round(size * (big ? 1.5f : 0.86f)), high = Math.round(size * (big ? 1.5f : hat ? 1.1f : 0.98f));
             float footX = wide / 2f, footY = high - size * (big ? 0.48f : 0.04f);
             int left = Math.round(x - footX), top = Math.round(y - footY);
             move(view, at, left, top, wide, high);
@@ -84,7 +85,7 @@ public final class GremlinService extends Service {
             }
             bubble.say(words);
             int bx = Math.round(Math.max(area.left, Math.min(area.right - bubble.wide, x - bubble.wide / 2f)));
-            int by = Math.round(Math.max(area.top, y - size * 0.78f - bubble.tall));
+            int by = Math.round(Math.max(area.top, y - size * (hat ? 0.95f : 0.78f) - bubble.tall));
             bubble.point(x - bx);
             // The window has one size, and the bubble sits in the bottom middle of it.
             bx -= (bubble.boxWide - bubble.wide) / 2;
@@ -349,7 +350,7 @@ public final class GremlinService extends Service {
         while (pets.size() < count) pets.add(new Pet(pets.size()));
         for (Pet p : pets) {
             p.show(a, at);
-            at += 11;
+            at += PetView.NUMBERS;
         }
         showSnack(a, at);
         showGift(seconds);

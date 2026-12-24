@@ -1,9 +1,11 @@
 mod brain;
 mod duo;
 mod food;
+mod gift;
 mod home;
 mod call;
 mod pack;
+mod pictures;
 mod platform;
 mod react;
 mod settings;
@@ -13,6 +15,7 @@ use duo::Duo;
 use food::Memory;
 use home::{Gremlin, Home, BODY};
 use call::CallWatch;
+use pictures::Card;
 use platform::{Desktop, Ears, Eyes, Front, Seen};
 use react::Senses;
 use settings::Settings;
@@ -27,8 +30,9 @@ use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 use tauri_plugin_autostart::ManagerExt;
+use tauri_plugin_dialog::DialogExt;
 
-const WIN_W: f64 = 300.0;
+const WIN_W: f64 = 372.0;
 const TALK_H: f64 = 92.0;
 /// Room under his feet, so nothing is cut off while he spins.
 const UNDER: f64 = 0.2;
@@ -40,6 +44,8 @@ const LABELS: [&str; 2] = ["gremlin", "gremlin2"];
 struct Grumble {
     inner: Arc<Mutex<Home>>,
     dir: PathBuf,
+    /// What is on the picture he brings, for the page that draws it.
+    card: Arc<Mutex<Option<Card>>>,
     /// On Wayland he may only walk along the bottom.
     wayland: bool,
 }
@@ -47,6 +53,9 @@ struct Grumble {
 impl Grumble {
     fn lock(&self) -> MutexGuard<'_, Home> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    fn card(&self) -> MutexGuard<'_, Option<Card>> {
+        self.card.lock().unwrap_or_else(|e| e.into_inner())
     }
     fn packs_dir(&self) -> PathBuf {
         self.dir.join("packs")
@@ -60,17 +69,21 @@ struct Look {
     feet: f64,
     under: f64,
     middle: f64,
-    moves: Vec<(String, usize)>,
+    /// Name, how many pictures, and where a hat goes in them.
+    moves: Vec<(String, usize, Vec<[f64; 3]>)>,
+    /// The hat he wears, and how wide it is.
+    hat: Option<(String, f64)>,
 }
 
-fn look(g: &Gremlin, zoom: f64) -> Look {
+fn look(g: &Gremlin, s: &Settings) -> Look {
     Look {
         no: g.pack_no,
-        body: BODY * zoom,
+        body: BODY * s.zoom(),
         feet: g.pack.feet(),
         under: UNDER,
         middle: brain::MIDDLE,
-        moves: g.pack.moves().map(|(k, m)| (k.clone(), m.frames)).collect(),
+        moves: g.pack.moves().map(|(k, m)| (k.clone(), m.frames, (0..m.frames).filter_map(|i| m.hat(i)).collect())).collect(),
+        hat: pack::HATS.iter().find(|h| h.0 == s.hat).map(|h| (h.0.into(), g.pack.hat_size)),
     }
 }
 
@@ -84,7 +97,7 @@ fn ready(window: tauri::Window, g: tauri::State<Grumble>) -> Option<Look> {
     let i = &mut *g.lock();
     let n = index(&window, i)?;
     i.gremlins[n].ready = true;
-    Some(look(&i.gremlins[n], i.settings.zoom()))
+    Some(look(&i.gremlins[n], &i.settings))
 }
 
 /// What the snack window shows: the snack, bites taken, which way, and its size.
@@ -99,6 +112,25 @@ fn snack(g: tauri::State<Grumble>) -> Option<SnackLook> {
     let i = &mut *g.lock();
     i.plate_ready = true;
     snack_look(i)
+}
+
+/// What is on the picture in the picture window.
+#[tauri::command]
+fn gift(g: tauri::State<Grumble>) -> Option<Card> {
+    g.card().clone()
+}
+
+/// The mouse took the picture, or let go of it.
+#[tauri::command]
+fn hold_gift(g: tauri::State<Grumble>, held: bool) {
+    if let Some(gift) = g.lock().gift.as_mut().filter(|g| g.here) {
+        gift.held = held;
+    }
+}
+
+#[tauri::command]
+fn close_gift(g: tauri::State<Grumble>) {
+    g.lock().gift = None;
 }
 
 /// The Yes or No button was clicked.
@@ -179,6 +211,20 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     for (id, name) in [("small", "Small"), ("normal", "Normal"), ("big", "Big")] {
         size.append(&check(&format!("size:{id}"), name, id == s.size)?)?;
     }
+    let hats = Submenu::with_id(app, "hats", "Hat", true)?;
+    hats.append(&check("hat:", "No hat", s.hat.is_empty())?)?;
+    hats.append(&PredefinedMenuItem::separator(app)?)?;
+    for (id, name) in pack::HATS {
+        hats.append(&check(&format!("hat:{id}"), name, id == s.hat)?)?;
+    }
+    let photos = pictures::photos(&g.dir).len();
+    let art = Submenu::with_id(app, "art", "Pictures", true)?;
+    art.append(&check("pictures", "Let him bring pictures", s.pictures)?)?;
+    art.append(&MenuItem::with_id(app, "bring", "Bring one now", s.pictures && !behave, None::<&str>)?)?;
+    art.append(&PredefinedMenuItem::separator(app)?)?;
+    art.append(&MenuItem::with_id(app, "photos", "Give him photos...", s.pictures && photos < pictures::MOST, None::<&str>)?)?;
+    let away = if photos == 0 { "He has no photos".into() } else { format!("Take his photos away ({photos})") };
+    art.append(&MenuItem::with_id(app, "no_photos", away, photos > 0, None::<&str>)?)?;
     let menu = Menu::new(app)?;
     for line in lives {
         menu.append(&MenuItem::new(app, line, false, None::<&str>)?)?;
@@ -188,7 +234,9 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     menu.append(&check("behave", "Behave (hide)", behave)?)?;
     menu.append(&packs)?;
     menu.append(&second)?;
+    menu.append(&hats)?;
     menu.append(&size)?;
+    menu.append(&art)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     if !g.wayland {
         menu.append(&check("steal", "Steal the mouse", s.steal_mouse)?)?;
@@ -226,6 +274,8 @@ fn on_menu(app: &AppHandle, id: &str) {
             }
             let _ = tauri_plugin_opener::open_path(dir, None::<&str>);
         }
+        "photos" => pick_photos(app),
+        "no_photos" => pictures::forget(&g.dir),
         "autostart" => {
             let a = app.autolaunch();
             let _ = if a.is_enabled().unwrap_or(false) { a.disable() } else { a.enable() };
@@ -253,10 +303,20 @@ fn on_menu(app: &AppHandle, id: &str) {
                     }
                 }
                 "bouncy" => i.settings.bouncy = !i.settings.bouncy,
+                "pictures" => {
+                    i.settings.pictures = !i.settings.pictures;
+                    i.gift = None;
+                }
+                "bring" => {
+                    i.bring_now = true;
+                    return;
+                }
                 "fullscreen" => i.settings.hide_in_fullscreen = !i.settings.hide_in_fullscreen,
                 _ => {
                     if let Some(size) = id.strip_prefix("size:") {
                         i.settings.size = size.into();
+                    } else if let Some(hat) = id.strip_prefix("hat:") {
+                        i.set_hat(hat);
                     } else if let Some(food) = id.strip_prefix("feed:") {
                         i.order(food);
                         return;
@@ -266,9 +326,8 @@ fn on_menu(app: &AppHandle, id: &str) {
                         i.set_second(p, &g.packs_dir());
                     }
                     i.memory.save(&g.dir);
-                    let zoom = i.settings.zoom();
                     for (him, label) in i.gremlins.iter().zip(LABELS) {
-                        let _ = app.emit_to(label, "look", look(him, zoom));
+                        let _ = app.emit_to(label, "look", look(him, &i.settings));
                     }
                 }
             }
@@ -276,6 +335,29 @@ fn on_menu(app: &AppHandle, id: &str) {
         }
     }
     refresh_tray(app);
+}
+
+/// The user picks photos for him, and he keeps small copies.
+fn pick_photos(app: &AppHandle) {
+    let a = app.clone();
+    app.dialog().file().set_title("Pick photos for Grumble").add_filter("Photos", &pictures::KINDS).pick_files(move |picked| {
+        let Some(picked) = picked else { return };
+        // Copying big photos takes a while, so do it out of the way.
+        std::thread::spawn(move || {
+            let g = a.state::<Grumble>().inner().clone();
+            let room = pictures::MOST.saturating_sub(pictures::photos(&g.dir).len());
+            let all = picked.len();
+            let done = picked.into_iter().take(room).filter_map(|p| p.into_path().ok()).filter(|p| pictures::keep(&g.dir, p).is_ok()).count();
+            let say = match done {
+                0 => "I can't read that. Got a normal photo?".into(),
+                _ if done < all => format!("I took {done} of them. The rest didn't fit or didn't work."),
+                1 => "One photo. Mine now.".into(),
+                _ => format!("{done} photos. Mine now."),
+            };
+            g.lock().gremlins[0].brain.shout(say);
+            refresh_tray(&a);
+        });
+    });
 }
 
 /// Rebuild the menu so the check marks match.
@@ -516,6 +598,24 @@ impl View {
         }
     }
 
+    /// Put it in front of the others that are always on top.
+    fn raise(&self) {
+        #[cfg(windows)]
+        if let Some(h) = self.mover.handle {
+            platform::raise(h);
+        }
+        #[cfg(target_os = "linux")]
+        {
+            use gtk::prelude::*;
+            let w = self.win.clone();
+            let _ = self.win.run_on_main_thread(move || {
+                if let Some(g) = w.gtk_window().ok().and_then(|g| g.window()) {
+                    g.raise();
+                }
+            });
+        }
+    }
+
     fn show(&mut self) {
         if !self.shown {
             self.shown = true;
@@ -549,6 +649,11 @@ impl View {
 const SNACK_WIN: (f64, f64) = (160.0, 80.0);
 /// Close it when nobody was fed for this long.
 const SNACK_REST: f64 = 60.0;
+
+/// Seconds until he brings the next picture.
+fn next_picture() -> f64 {
+    240.0 + 300.0 * fastrand::f64()
+}
 
 fn monitors_now(app: &AppHandle) -> Vec<Monitor> {
     let main = app.primary_monitor().ok().flatten().map(|m| *m.position());
@@ -602,6 +707,15 @@ fn live(app: &AppHandle, g: &Grumble) {
     let mut plate: Option<View> = None;
     let mut old_snack: Option<SnackLook> = None;
     let mut t_plate = 0.0;
+    let mut easel: Option<View> = None;
+    let mut t_gift = 90.0 + 90.0 * fastrand::f64();
+    let mut last_photo: Option<PathBuf> = None;
+    #[cfg(debug_assertions)]
+    if std::env::var_os("GRUMBLE_ARTIST").is_some() {
+        t_gift = 4.0;
+    }
+    // Where the mouse holds the picture, and if that is a new grab.
+    let mut grip: Option<(f64, f64)> = None;
     let mut ears: Option<Ears> = None;
     let mut calls = CallWatch::default();
     let mut asked = false;
@@ -658,6 +772,7 @@ fn live(app: &AppHandle, g: &Grumble) {
         }
         // Leave monitors with a fullscreen game alone, if he is asked to.
         let taken = |m: &Monitor| i.settings.hide_in_fullscreen && m.is_taken(&seen);
+        let any_taken = monitors.iter().any(taken);
         let free: Vec<Rect> = monitors.iter().filter(|m| !taken(m)).map(|m| m.area).collect();
         let zoom = i.settings.zoom();
         i.world.can_climb = !g.wayland;
@@ -676,7 +791,11 @@ fn live(app: &AppHandle, g: &Grumble) {
             }
             i.snack = None;
             i.feed.clear();
+            i.gift = None;
             drop(guard);
+            if let Some(e) = easel.take() {
+                let _ = e.win.destroy();
+            }
             views.iter_mut().chain(&mut plate).for_each(View::hide);
             std::thread::sleep(Duration::from_millis(400));
             last = Instant::now();
@@ -793,6 +912,45 @@ fn live(app: &AppHandle, g: &Grumble) {
         if !shots.is_empty() {
             i.together(dt, &mut duo);
         }
+
+        // Pictures. Not while others can see the screen, and not next to a game.
+        t_gift -= dt;
+        if std::mem::take(&mut i.bring_now) {
+            t_gift = 0.0;
+        }
+        let mut want_easel = None;
+        if i.gift.is_none() && easel.is_none() && t_gift <= 0.0 && i.settings.pictures && !shots.is_empty() {
+            t_gift = 5.0; // look again soon if he is busy now
+            if !i.world.sharing && !any_taken && game.is_none() {
+                let who = fastrand::usize(..i.gremlins.len());
+                let card = pictures::next(&g.dir, &i.gremlins[who], last_photo.as_deref());
+                if i.fetch(card.wide, card.tall) {
+                    last_photo = card.file.clone();
+                    want_easel = Some((card.wide, card.tall));
+                    *g.card() = Some(card);
+                }
+            }
+        }
+        if i.world.sharing || any_taken {
+            i.gift = None;
+        }
+        let holding = i.gift.as_ref().is_some_and(|p| p.held);
+        if let (true, Some(c)) = (holding, i.world.cursor) {
+            let at = i.gift.as_ref().map_or(c, |p| (p.x, p.y));
+            let (dx, dy) = *grip.get_or_insert((c.0 - at.0, c.1 - at.1));
+            i.move_gift(c.0 - dx, c.1 - dy, i.world.mouse_down);
+        } else {
+            grip = None;
+        }
+        let size = g.card().as_ref().map(|c| (c.wide, c.tall));
+        if let (Some(p), Some((wide, tall))) = (i.gift.as_mut().filter(|p| p.here), size) {
+            // On another screen it can need another size.
+            let s = scale_at(&monitors, p.x + p.wide / 2.0, p.y + p.tall / 2.0);
+            (p.wide, p.tall) = (wide * s, tall * s);
+        }
+        let sliding = i.carry(dt) || holding;
+        let gift_at = i.gift.as_ref().map(|p| (p.is_away(), p.x, p.y, p.wide, p.tall));
+
         let snack = snack_look(i);
         let snack_at = i.snack.as_ref().map(|s| (s.x, s.y));
 
@@ -806,13 +964,21 @@ fn live(app: &AppHandle, g: &Grumble) {
         follow.sort_unstable();
         follow.dedup();
         let mut wait = i.gremlins.iter().map(|g| g.brain.next_tick_ms()).min().unwrap_or(100);
-        if snack.is_some() {
+        if snack.is_some() || sliding {
             wait = wait.min(16);
         }
         // Opening a window waits for the main thread, and that one may want the lock.
         drop(guard);
         if want_plate {
             plate = View::open(app, "snack", "snack.html", SNACK_WIN, 0);
+        }
+        if let Some(size) = want_easel {
+            easel = View::open(app, "gift", "gift.html", size, 0);
+            if easel.is_none() {
+                // The old window is still closing.
+                g.lock().gift = None;
+                t_gift = 1.0;
+            }
         }
 
         for new in shots {
@@ -821,6 +987,25 @@ fn live(app: &AppHandle, g: &Grumble) {
             if g.wayland && std::mem::take(&mut view.clip) {
                 only_body_clicks(&view.win, BODY * zoom);
             }
+        }
+        match (&mut easel, gift_at) {
+            (Some(e), Some((away, x, y, wide, tall))) => {
+                if !away {
+                    let new = !e.shown;
+                    e.place(dt, (x.round() as i32, y.round() as i32), (wide.round() as u32, tall.round() as u32), slow);
+                    e.show();
+                    if new {
+                        // So his words are not behind it.
+                        views.iter().for_each(View::raise);
+                    }
+                }
+            }
+            (Some(e), None) => {
+                let _ = e.win.destroy();
+                easel = None;
+                t_gift = next_picture();
+            }
+            _ => {}
         }
         if let Some(p) = &mut plate {
             if let Some((x, y)) = snack_at {
@@ -875,9 +1060,17 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_autostart::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
         .register_uri_scheme_protocol("gremlin", |ctx, req| {
-            // Addresses look like /3~walk~0: pack number, move, frame.
+            // Addresses look like /3~walk~0: pack number, move, frame. Or /photo~name, and then he
+            // only ever gives the one that he is bringing.
             let path = req.uri().path().trim_start_matches('/').replace("%7E", "~");
+            if path.starts_with("photo~") {
+                let file = ctx.app_handle().state::<Grumble>().card().as_ref().and_then(|c| c.file.clone());
+                let photo = file.and_then(|f| std::fs::read(f).ok());
+                let r = tauri::http::Response::builder().header("Content-Type", "image/jpeg").status(if photo.is_some() { 200 } else { 404 });
+                return r.body(photo.unwrap_or_default()).expect("simple response");
+            }
             let mut parts = path.split('~');
             let no = parts.next().and_then(|n| n.parse::<u32>().ok());
             let png = (|| {
@@ -894,7 +1087,7 @@ pub fn run() {
             }
             .expect("simple response")
         })
-        .invoke_handler(tauri::generate_handler![ready, snack, answer, grab, drop_him, open_menu])
+        .invoke_handler(tauri::generate_handler![ready, snack, gift, hold_gift, close_gift, answer, grab, drop_him, open_menu])
         .on_menu_event(|app, e| on_menu(app, e.id().as_ref()))
         .setup(move |app| {
             // `grumble --ai done` only passes on news. It never starts him.
@@ -913,7 +1106,7 @@ pub fn run() {
             if inner.seat_second(&dir.join("packs")).is_err() {
                 inner.settings.second.clear();
             }
-            let g = Grumble { inner: Arc::new(Mutex::new(inner)), dir, wayland };
+            let g = Grumble { inner: Arc::new(Mutex::new(inner)), dir, card: Arc::default(), wayland };
             app.manage(g.clone());
 
             let handle = app.handle().clone();

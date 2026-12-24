@@ -31,6 +31,7 @@ done
 cp -r app/res $OUT/res-in
 cp ../src-tauri/icons/icon.png $OUT/res-in/drawable/icon.png
 cp -r ../ui/snacks $OUT/assets/snacks
+cp -r ../ui/hats $OUT/assets/hats
 "$TOOLS/aapt2" compile --dir $OUT/res-in -o $OUT/res.zip
 "$TOOLS/aapt2" link -o $OUT/raw.apk -I "$JAR" --manifest app/AndroidManifest.xml -A $OUT/assets --java $OUT/gen \
     --min-sdk-version $MIN --target-sdk-version $API --version-code $CODE --version-name "$VERSION" $OUT/res.zip

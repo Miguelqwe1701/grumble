@@ -101,6 +101,12 @@ public final class MainActivity extends Activity {
         header("Size");
         choose("size", pairs("small\tSmall\nnormal\tNormal\nbig\tBig"));
 
+        header("Hat");
+        List<String[]> hats = new ArrayList<>();
+        hats.add(new String[] {"", "No hat"});
+        hats.addAll(pairs(Core.get("hats")));
+        choose("hat", hats);
+
         header("Pictures");
         text("He goes and gets a picture, and pushes it onto your screen. He has his own drawings, and photos only if you pick them for him. "
                 + "He gets small copies that stay on this phone, and he can't see the rest.", 14, SOFT);

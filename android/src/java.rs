@@ -50,7 +50,7 @@ pub extern "system" fn Java_com_migood_grumble_Core_screen(_: JNIEnv, _: JClass,
     with(|p| p.screen(Rect::new(l.into(), t.into(), r.into(), b.into()), scale.into(), keyboard != 0));
 }
 
-/// Returns: the wait in milliseconds, how many gremlins, 11 numbers for each of them, and
+/// Returns: the wait in milliseconds, how many gremlins, 16 numbers for each of them, and
 /// then 6 numbers for the snack if there is one. `battery` is -1 when unknown.
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
@@ -75,6 +75,7 @@ pub extern "system" fn Java_com_migood_grumble_Core_tick(
             let flag = |b: bool| f32::from(u8::from(b));
             out.extend([s.pack_no as f32, s.the_move as f32, s.frame as f32, s.x as f32, s.y as f32, s.size as f32]);
             out.extend([flag(s.right), s.angle as f32, s.wide as f32, s.tall as f32, s.feet as f32]);
+            out.extend(s.hat.map_or([-1.0, 0.0, 0.0, 0.0, 0.0], |h| [h.hat as f32, h.x as f32, h.y as f32, h.tilt as f32, h.size as f32]));
         }
         if let Some(s) = p.snack() {
             out.extend([s.food as f32, s.bites as f32, f32::from(u8::from(s.right)), s.x as f32, s.y as f32, s.size as f32]);

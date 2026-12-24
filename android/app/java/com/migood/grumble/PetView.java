@@ -19,10 +19,15 @@ final class PetView extends View {
         @Override protected int sizeOf(Long key, Bitmap b) { return b.getByteCount(); }
     };
 
+    /** How many numbers Core.tick returns for each gremlin. */
+    static final int NUMBERS = 16;
+
     int who;
     private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final RectF box = new RectF();
-    private Bitmap picture;
+    /** The hat he wears (-1 for none), its brim, tilt and size. */
+    private final float[] hat = {-1, 0, 0, 0, 0};
+    private Bitmap picture, hatPicture;
     private long key = -1;
     private boolean right;
     private float size, angle, wide, tall, feet;
@@ -43,7 +48,7 @@ final class PetView extends View {
     void show(float[] a, int at, float footX, float footY) {
         long k = ((long) a[at] << 32) | ((long) a[at + 1] << 16) | (long) a[at + 2];
         boolean same = k == key && right == (a[at + 6] == 1) && angle == a[at + 7] && wide == a[at + 8] && tall == a[at + 9]
-                && size == a[at + 5] && this.footX == footX && this.footY == footY;
+                && size == a[at + 5] && hat[0] == a[at + 11] && this.footX == footX && this.footY == footY;
         if (same) return;
         if (k != key) {
             key = k;
@@ -54,6 +59,8 @@ final class PetView extends View {
                 if (picture != null) PICTURES.put(k, picture);
             }
         }
+        if (hat[0] != a[at + 11]) hatPicture = a[at + 11] < 0 ? null : Snacks.asset(getContext(), "hats/" + Snacks.ids("hats")[(int) a[at + 11]]);
+        System.arraycopy(a, at + 11, hat, 0, hat.length);
         size = a[at + 5];
         right = a[at + 6] == 1;
         angle = a[at + 7];
@@ -76,6 +83,13 @@ final class PetView extends View {
         c.scale(right ? 1 : -1, 1);
         box.set(-size / 2, -feet * size, size / 2, (1 - feet) * size);
         c.drawBitmap(picture, null, box, paint);
+        if (hatPicture == null) return;
+        // The middle of the brim is 80% down in every hat picture.
+        float w = hat[4] * size;
+        c.translate((hat[1] - 0.5f) * size, (hat[2] - feet) * size);
+        c.rotate(hat[3]);
+        box.set(-w / 2, -0.8f * w, w / 2, 0.2f * w);
+        c.drawBitmap(hatPicture, null, box, paint);
     }
 
     @Override public boolean onTouchEvent(MotionEvent e) {

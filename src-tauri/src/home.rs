@@ -5,6 +5,7 @@ use crate::{
     brain::{Brain, Event, World},
     duo::Duo,
     food::{self, Memory, Snack},
+    gift::Gift,
     pack::{self, Pack},
     settings::Settings,
 };
@@ -43,6 +44,10 @@ pub struct Home {
     /// Snacks that still have to fall, and the one that is out now.
     pub feed: VecDeque<&'static str>,
     pub snack: Option<Snack>,
+    /// The picture somebody is bringing, or that lies there.
+    pub gift: Option<Gift>,
+    /// The user asked for a picture right now.
+    pub bring_now: bool,
     /// The page that draws snacks has loaded.
     pub plate_ready: bool,
 }
@@ -63,6 +68,8 @@ impl Home {
             world: World::default(),
             feed: VecDeque::new(),
             snack: None,
+            gift: None,
+            bring_now: false,
             plate_ready: false,
         }
     }
@@ -151,6 +158,16 @@ impl Home {
             self.gremlins.truncate(1);
             self.gremlins[0].brain.shout(format!("That pack is broken: {why}"));
         }
+    }
+
+    /// Put a hat on everyone, or take it off when it is empty.
+    pub fn set_hat(&mut self, hat: &str) {
+        if self.settings.hat == hat || !(hat.is_empty() || pack::HATS.iter().any(|h| h.0 == hat)) {
+            return;
+        }
+        self.settings.hat = hat.into();
+        let g = &mut self.gremlins[0];
+        g.brain.say(&g.pack, if hat.is_empty() { "hat_off" } else { "hat" }, true);
     }
 
     /// Somebody picked a snack in the menu.

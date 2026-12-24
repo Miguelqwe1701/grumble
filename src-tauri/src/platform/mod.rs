@@ -26,7 +26,7 @@ pub use linux::Desktop;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub use self::windows::{place, size_of_window, soon, Desktop};
+pub use self::windows::{place, place_of_window, soon, Desktop};
 
 #[derive(Clone, Debug, Default)]
 pub struct Front {

@@ -180,11 +180,11 @@ pub fn soon(job: impl FnOnce() + 'static) {
     unsafe { SetTimer(std::ptr::null_mut(), 0, 1, Some(ring)) };
 }
 
-/// The real size of his window.
-pub fn size_of_window(h: isize) -> Option<(u32, u32)> {
+/// Where his window really is, and its real size.
+pub fn place_of_window(h: isize) -> Option<((i32, i32), (u32, u32))> {
     unsafe {
         let mut r: RECT = zeroed();
-        (GetWindowRect(h as HWND, &mut r) != 0).then(|| ((r.right - r.left) as u32, (r.bottom - r.top) as u32))
+        (GetWindowRect(h as HWND, &mut r) != 0).then(|| ((r.left, r.top), ((r.right - r.left) as u32, (r.bottom - r.top) as u32)))
     }
 }
 

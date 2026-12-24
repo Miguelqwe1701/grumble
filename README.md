@@ -29,7 +29,7 @@ He has his own drawings. With **Give him photos...** you can pick photos for him
 ## What he reacts to
 
 - Typing very fast (he covers his ears)
-- Games: he sits down with popcorn and watches. If he gets bored, he plays his own
+- Games: he sits down with popcorn and watches. If he gets bored, he plays his own. He keeps his hands off your mouse until you stop
 - Claude and other AIs: he tells you when they're working and when they're done ([how it works](docs/watch-ai.md))
 - The time, and a few special days
 - Discord calls, **only if you say yes**. He asks first, and you can turn it off any time with **Notice Discord calls** in his menu

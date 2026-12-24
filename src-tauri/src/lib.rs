@@ -865,6 +865,8 @@ fn live(app: &AppHandle, g: &Grumble) {
         }
 
         // Now each of them does one step.
+        // The mouse belongs to the game, also when he does not react to anything.
+        let playing = game.is_some() || react::is_game(&front) || any_taken;
         let hands_off = idle.is_none_or(|ms| ms > 1200);
         let mut shots = Vec::new();
         for (n, view) in views.iter().enumerate() {
@@ -877,7 +879,7 @@ fn live(app: &AppHandle, g: &Grumble) {
             let mover = i.gremlins.iter().enumerate().any(|(o, g)| o != n && g.brain.is_dragging());
             let started = him.brain.is_dragging();
             i.world_of(n);
-            i.world.can_steal = !g.wayland && i.settings.steal_mouse && !thief;
+            i.world.can_steal = !g.wayland && i.settings.steal_mouse && !thief && !playing;
             i.world.can_drag = !g.wayland && i.settings.drag_windows && !mover && !i.world.sharing && game.is_none() && (hands_off || started);
             let him = &mut i.gremlins[n];
             if let Some(topic) = him.greet.take() {

@@ -9,7 +9,7 @@ static BUILT_IN: Dir = include_dir!("$CARGO_MANIFEST_DIR/../packs");
 const COMMON_LINES: &str = include_str!("lines.toml");
 
 /// Every move he knows. Only `idle` and `walk` are needed; the rest fall back.
-const MOVES: [(&str, &str); 21] = [
+pub const MOVES: [(&str, &str); 21] = [
     ("idle", "idle"),
     ("walk", "idle"),
     ("climb", "walk"),
@@ -37,6 +37,16 @@ const MAX_FRAMES: usize = 60;
 const MAX_PICTURE: u32 = 1024;
 const MAX_BYTES: u64 = 4 * 1024 * 1024;
 
+/// Hats he can wear: the name of the picture in `ui/hats`, and what the menu says.
+pub const HATS: [(&str, &str); 6] = [
+    ("santa", "Santa hat"),
+    ("party", "Party hat"),
+    ("crown", "Crown"),
+    ("tophat", "Top hat"),
+    ("wizard", "Wizard hat"),
+    ("propeller", "Propeller hat"),
+];
+
 #[derive(Deserialize)]
 struct PackFile {
     name: String,
@@ -45,6 +55,7 @@ struct PackFile {
     wall: Option<f64>,
     hand: Option<[f64; 2]>,
     favorite: Option<String>,
+    hat_size: Option<f64>,
     moves: HashMap<String, MoveFile>,
     #[serde(default)]
     says: HashMap<String, Vec<String>>,
@@ -56,6 +67,8 @@ struct MoveFile {
     fps: f64,
     #[serde(rename = "loop", default = "yes")]
     looped: bool,
+    #[serde(default)]
+    hat: Vec<[f64; 3]>,
 }
 
 fn yes() -> bool {
@@ -66,7 +79,17 @@ pub struct Move {
     pub frames: usize,
     pub fps: f64,
     pub looped: bool,
+    /// Where a hat sits in each picture. See `Move::hat`.
+    hat: Vec<[f64; 3]>,
     pictures: Vec<Picture>,
+}
+
+impl Move {
+    /// The middle of the hat's brim in this picture (parts of the picture, from 0 to 1), and
+    /// how far his head is tilted. With fewer spots than pictures, the last one is for the rest.
+    pub fn hat(&self, i: usize) -> Option<[f64; 3]> {
+        self.hat.get(i).or(self.hat.last()).copied()
+    }
 }
 
 struct Picture {
@@ -85,6 +108,8 @@ pub struct Pack {
     hand: (f64, f64),
     /// The snack he likes best.
     pub favorite: String,
+    /// How wide a hat is on his head, as a part of the picture.
+    pub hat_size: f64,
     moves: HashMap<String, Move>,
     says: HashMap<String, Vec<String>>,
 }
@@ -149,6 +174,7 @@ impl Pack {
         }
         let hand = file.hand.map_or((0.6, 0.6), |[x, y]| ((x / size).clamp(0.0, 1.0), (y / size).clamp(0.0, 1.0)));
         let favorite = file.favorite.unwrap_or_else(|| "cookie".into());
+        let hat_size = (file.hat_size.unwrap_or(size / 3.0) / size).clamp(0.05, 1.0);
         let mut moves = HashMap::new();
         for (name, m) in file.moves {
             // Only known names, so a pack can never point at some other file.
@@ -166,7 +192,8 @@ impl Pack {
                     Ok(Picture { png, solid })
                 })
                 .collect::<Result<_, String>>()?;
-            moves.insert(name, Move { frames: m.frames, fps: m.fps, looped: m.looped, pictures });
+            let hat = m.hat.iter().map(|[x, y, tilt]| [(x / size).clamp(0.0, 1.0), (y / size).clamp(0.0, 1.0), tilt.clamp(-360.0, 360.0)]).collect();
+            moves.insert(name, Move { frames: m.frames, fps: m.fps, looped: m.looped, hat, pictures });
         }
         for need in ["idle", "walk"] {
             if !moves.contains_key(need) {
@@ -179,7 +206,7 @@ impl Pack {
             v.iter_mut().for_each(|s| *s = s.chars().take(120).collect());
             says.insert(k, v);
         }
-        Ok(Self { name: file.name.chars().take(40).collect(), size, feet: file.feet, wall, hand, favorite, moves, says })
+        Ok(Self { name: file.name.chars().take(40).collect(), size, feet: file.feet, wall, hand, favorite, hat_size, moves, says })
     }
 }
 
@@ -279,6 +306,9 @@ mod tests {
         for (id, _) in all {
             let p = built_in(&id).unwrap_or_else(|e| panic!("{id}: {e}"));
             assert_eq!(p.moves.len(), MOVES.len(), "{id}");
+            for (name, m) in p.moves() {
+                assert_eq!(m.hat.len(), m.frames, "{id} {name}: a hat for every picture");
+            }
             assert!(p.solid("idle", 0, 0.5, 0.6) && !p.solid("idle", 0, 0.01, 0.01), "{id}");
         }
     }
@@ -291,6 +321,7 @@ mod tests {
         assert_eq!(p.find("climb").0, "walk");
         assert_eq!(p.find("cover").0, "idle");
         assert_eq!(p.lines("hello"), ["yo"]);
+        assert!(p.find("idle").1.hat(0).is_none(), "no head known, so no hat");
         assert!(!p.lines("held").is_empty());
     }
 

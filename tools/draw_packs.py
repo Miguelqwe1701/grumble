@@ -1,5 +1,5 @@
 """Draws the Grumble sprite packs. Usage: python3 draw.py OUT_DIR"""
-import math, sys, os, tempfile, tomllib, zipfile
+import math, re, sys, os, tempfile, tomllib, zipfile
 from PIL import Image, ImageDraw, ImageFilter, ImageChops, ImageFont
 S=8; N=128; OUT=256           # draw at 1024, save at 256
 GX,GY=64,84                   # body centre when standing; ground is y=118
@@ -102,6 +102,10 @@ class Cv:
         z.im.paste(col,(0,0),ImageChops.subtract(a,b)); z.d=ImageDraw.Draw(z.im)
     def ell(z,x,y,rx,ry,col,out=0): z.poly([(x+rx*c(k*TAU/60),y+ry*s(k*TAU/60)) for k in range(60)],col,out)
 
+def crown(v,p,x,y):
+    """Remember where a hat sits: the middle of its brim, and how far the head is tilted."""
+    a,b=v.f((x,y)),v.f((x+1,y)); p['hat']=(a[0],a[1],math.degrees(math.atan2(b[1]-a[1],b[0]-a[0])))
+
 def arc(x,y,rx,ry,a,b): return [(x+rx*c(math.radians(a+(b-a)*k/14)),y+ry*s(math.radians(a+(b-a)*k/14))) for k in range(15)]
 def limb(a,b,L,bend):
     dx,dy=b[0]-a[0],b[1]-a[1]; d=math.hypot(dx,dy) or .01
@@ -143,7 +147,7 @@ def stick_nap(v,p):
     b=p['sq']*30; v.f=lambda q:q
     v.line([(48,110),(80,114-b*.3)],4.2,INK); v.line(limb((80,114),(113,115),36,1),4.2,INK); v.line([(80,114),(110,115),(112,110)],4.2,INK)
     v.line([(52,111),(62,103-b),(72,112)],4.2,INK)
-    v.ell(34,101,14.5,14.5,(255,255,255,255),3.4); face(v,p,35.5,100,6.2,INK,0)
+    v.ell(34,101,14.5,14.5,(255,255,255,255),3.4); face(v,p,35.5,100,6.2,INK,0); crown(v,p,34,90)
 
 def stick(v,p):
     if p['lie']: return stick_nap(v,p)
@@ -164,7 +168,7 @@ def stick(v,p):
     v.line(limb(sh,(sh[0]+p['hl'][0]*A,sh[1]+p['hl'][1]*A),A,-1 if fr and p['hl'][1]<0 else 1),W,col)
     v.line([hip,(l*.5,-15*k),(l,-31*k)],W,col)
     h=(l*1.4,-44*k); v.ell(h[0],h[1],14.5,14.5,(255,238,232,255) if p.get('red') else (255,255,255,255),3.4)
-    face(v,p,h[0]+2.5,h[1]-1.5,6.2,INK,0)
+    face(v,p,h[0]+2.5,h[1]-1.5,6.2,INK,0); crown(v,p,h[0],h[1]-11)
     v.line(limb(sh,(sh[0]+p['hr'][0]*A,sh[1]+p['hr'][1]*A),A,(1 if p['hr'][1]<0 else -1) if fr else 1),W,col)
 
 def gremlin(v,p):
@@ -209,7 +213,7 @@ def gremlin(v,p):
     for sd in(-1,1): v.ell(l*.9+3+sd*14.5,-7*k,3.4,2,(232,140,124,255))
     for q in((-13,-20),(-16,-15),(-11,-15)): v.ell(q[0]+l*.8,(q[1]-8)*k,1.1,1.1,dk)
     if not lie: leg(1,p['fr'])
-    face(v,p,l*.9+3,-16*k,8.6,INK,1)
+    face(v,p,l*.9+3,-16*k,8.6,INK,1); crown(v,p,l,-32*k)
     if lie: v.ell(-9,20,6,3.4,sk,O); v.ell(13,20,6,3.4,sk,O)
     else:
         arm(1,p['hr'])
@@ -251,7 +255,7 @@ def migood(v,p):
         v.poly([(x-R*.98,y+7),(x-R*1.0,y-7),(x-13,y-18),(x+3,y-20.5),(x+16,y-15),(x+R*1.02,y-3),(x+R*.98,y+8),(x+17.5,y+3),(x+16,y-5),(x+9,y-9.5),(x+6.5,y-4),(x+3,y-9.5),(x-6,y-6.5),(x-13,y-2.5),(x-16,y+3)],HAIR)
         v.line([(x-10,y-14),(x-2,y-17),(x+5,y-16.5)],2,SH)
         for sd in(-1,1): v.ell(x+2+sd*13,y+9.5,3.2,1.9,(244,150,124,255))
-        q=dict(p); face(v,q,x+2.5,y+2.8,7.4,INK,0)
+        q=dict(p); face(v,q,x+2.5,y+2.8,7.4,INK,0); crown(v,p,x,y-17)
         if p['mouth'] in('flat','frown','grin'): v.poly([(x+5.6,y+11.4),(x+8.6,y+11.2),(x+7,y+14.2)],(255,255,255,255),.6)
     def phones(x,y):
         for sd in(-1,1): v.ell(x+sd*13.5,y,8.2,6.6,PH,O); v.ell(x+sd*15,y-.4,4.9,4.5,PHB,.7); v.line([(x+sd*15-1.6,y-2),(x+sd*15+.2,y-2.8)],1.2,(190,214,240,255))
@@ -293,7 +297,7 @@ def toast(v,p):
     for x,y,rr in((-14,-22,4.5),(-8,-24,3.6),(14,14,4.2),(10,17,3),(-15,12,2)): v.ell(x+ln(y),y*k,rr,rr*.75,BURN)
     b=p['ear']; v.poly([(l-6,-25*k),(l+5,-27*k),(l+7,-20*k),(l+1.5,-16*k+b),(l-5,-19*k)],(255,226,96,255),1.3); v.line([(l-2,-24*k),(l+2,-24.6*k)],1.4,(255,250,210,255))
     for sd in(-1,1): v.ell(l*.7+2+sd*13.5,3*k,3,1.8,(226,120,88,255))
-    face(v,p,l*.7+2,-5*k,8,INK,0); leg(p['fr'],1)
+    face(v,p,l*.7+2,-5*k,8,INK,0); crown(v,p,l,-26*k); leg(p['fr'],1)
     if lie: return
     arm(p['hr'],1)
     if p.get('cover'): arm(p['hl'],-1)
@@ -315,7 +319,7 @@ def ghost(v,p):
     v.poly(P,W,O); v.shade(P,D,4.5,-2.5)
     v.poly([(l-4,-34*k+bob),(l+2,-46*k+bob-p['ear']*3),(l+4,-39*k+bob),(l+10,-43*k+bob),(l+7,-33*k+bob)],HOT,1.4)
     for sd in(-1,1): v.ell(l*.9+3+sd*13,-7*k+bob,3.2,1.9,(240,150,190,255))
-    face(v,p,l*.9+3,-15*k+bob,8,INK,0)
+    face(v,p,l*.9+3,-15*k+bob,8,INK,0); crown(v,p,l,-32*k+bob)
     if p['mouth'] in('flat','frown','grin'): x=l*.9+7.4; y=-5.4*k+bob; v.poly([(x-1.6,y),(x+1.6,y),(x,y+3.4)],(255,255,255,255),.7)
     if lie: return
     arm(p['hr'],1)
@@ -332,7 +336,7 @@ def dummy(v,p):
     def arm(h,sd):
         a=(sd*8+l*.5,-6*k); P=limb(a,(a[0]+h[0]*18,a[1]+h[1]*18),18,arm_b(sd,h,fr)); col=ORG if sd>0 else BLUE; v.line(P,5.8,col,O); v.ell(*P[-1],3.9,3.9,col,O)
     def head(x,y):
-        H=[(x+21*c(q*TAU/60),y+20*s(q*TAU/60)) for q in range(60)]; v.poly(H,G,O); v.shade(H,D,3,-2.6); face(v,dict(p),x+2.5,y+2,7.4,INK,0)
+        H=[(x+21*c(q*TAU/60),y+20*s(q*TAU/60)) for q in range(60)]; v.poly(H,G,O); v.shade(H,D,3,-2.6); face(v,dict(p),x+2.5,y+2,7.4,INK,0); crown(v,p,x,y-16)
     if lie:
         b=p['sq']*30; v.line([(66,111),(92,112)],8,ORG,O); v.ell(94,112,5,4,ORG,O); v.ell(58,108-b*.4,14,9+b*.4,G,O); head(36,93); v.line([(58,108),(68,112)],5.4,ORG,O); return
     leg(p['fl'],-1)
@@ -382,10 +386,17 @@ def extras(v,p,g):
         elif k=='puff':
             for sd in(-1,1): v.ell(64+sd*(30+22*t),115-4*t,5*(1-t)+1,4*(1-t)+1,(196,190,184,255))
 
-def frame(kind,a,i):
+def paint(kind,a,i):
     p=pose(a,i,ANIMS[a][0]); v=Cv()
     if a=='eat': p['hr']=EAT[kind][0]
-    fn,_,g=(PACKS|TEMPLATE)[kind]; fn(v,p); extras(v,p,g)
+    fn,_,g=(PACKS|TEMPLATE)[kind]; fn(v,p); return v,p,g
+def heads(job):
+    """The `hat` line for one move: [from the left, from the top, tilt] for every picture."""
+    kind,a=job; k=OUT/N; H=[paint(kind,a,i)[1]['hat'] for i in range(ANIMS[a][0])]
+    return 'hat = ['+', '.join(f'[{x*k:.0f}, {y*k:.0f}, {round(d)}]' for x,y,d in H)+']'
+
+def frame(kind,a,i):
+    v,p,g=paint(kind,a,i); extras(v,p,g)
     im=v.im.resize((OUT,OUT),Image.LANCZOS)
     al=im.getchannel('A').filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.GaussianBlur(.7))   # light edge, so he shows on dark screens
     h=Image.new('RGBA',im.size,(255,255,255,0)); h.putalpha(al); h.alpha_composite(im)
@@ -425,6 +436,40 @@ def snack(food,bites):
     al=im.getchannel('A').filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.GaussianBlur(.7)); h=Image.new('RGBA',im.size,(255,255,255,0)); h.putalpha(al); h.alpha_composite(im); return h
 FOODS=['cookie','pizza','noodles','strawberry','broccoli']
 
+# ---- hats: 40 units wide, 40 tall. The middle of the brim is 32 down, and that spot sits on his head ----
+def hat(name):
+    v=Cv(); O=1.7
+    if name=='party':
+        T=[(54.5,71),(73.5,71),(65,46)]; v.poly(T,(250,196,60,255),O)
+        for a,b,col in((.12,.32,(238,88,140,255)),(.5,.7,(96,170,240,255))):
+            at=lambda q,u:(q[0]+(65-q[0])*u,q[1]+(46-q[1])*u); v.poly([at((54.5,71),a),at((73.5,71),a+.1),at((73.5,71),b+.1),at((54.5,71),b)],col)
+        v.shade(T,(222,150,40,255),2,-1); v.line(arc(64,70.5,9.5,2.6,0,180),2.4,(255,255,255,255),.9); v.ell(65,45.5,3.6,3.5,(238,88,140,255),O)
+    elif name=='santa':
+        P=[(54,70),(56,59),(62,51),(70,49),(78,54),(81,61),(77,62),(73,58),(74,70)]; v.poly(P,(214,52,56,255),O); v.shade(P,(168,34,46,255),2.4,-1.6)
+        v.line([(71,57),(73.4,60)],1.3,(168,34,46,255)); v.line([(54.5,71),(73.5,71)],6.4,(250,250,252,255),O); v.line([(55,73),(73,73)],1.8,(214,220,234,255)); v.ell(79.4,63,3.9,3.8,(250,250,252,255),O)
+    elif name=='crown':
+        P=[(54,73),(52,56),(58.5,62.5),(64,53),(69.5,62.5),(76,56),(74,73)]; v.poly(P,(250,200,64,255),O); v.shade(P,(218,154,40,255),2,-1.4)
+        v.line([(56,70),(72,70)],1.6,(255,236,160,255))
+        for x,y,col in((52,55.4,(238,88,80,255)),(64,52,(96,170,240,255)),(76,55.4,(238,88,80,255))): v.ell(x,y,2.1,2.1,col,1.2)
+        v.ell(64,66,2.2,2.6,(172,92,220,255),.9)
+    elif name=='tophat':
+        P=[(56,71),(54.6,50),(73.4,50),(72,71)]; v.poly(P,(66,60,82,255),O); v.shade(P,(46,40,60,255),2.6,-1); v.poly([(55.8,63.6),(72.2,63.6),(72,69.4),(56,69.4)],(200,58,72,255))
+        v.ell(64,71.6,14,2.7,(66,60,82,255),O); v.line([(58.4,53),(58.8,60)],1.7,(112,104,132,255))
+    elif name=='wizard':
+        P=[(54.5,71),(59,58),(62,49),(71,44.5),(75.5,49),(69.5,51),(70,59),(73.5,71)]; v.poly(P,(92,74,190,255),O); v.shade(P,(66,50,148,255),2.6,-1.4); v.line(arc(64,67.6,9.4,2.4,5,175),2.6,(250,200,64,255))
+        for x,y,q in((63,60,2.8),(68,55,1.7),(68.6,63.6,1.6)): v.poly([(x+(q if j%2==0 else q*.42)*s(j*TAU/10),y-(q if j%2==0 else q*.42)*c(j*TAU/10)) for j in range(10)],(255,232,130,255))
+        v.ell(64,72,16,3,(92,74,190,255),O); v.line(arc(64,71.4,13.5,2,200,250),1.2,(140,124,226,255))
+    elif name=='propeller':
+        D=[(64+11*c(math.radians(q)),71.5+15.5*s(math.radians(q))) for q in range(180,361,6)]; v.poly(D,(90,190,120,255),O)
+        v.poly([(64,71.5)]+[(64+11*c(math.radians(q)),71.5+15.5*s(math.radians(q))) for q in range(180,241,6)],(238,88,80,255)); v.poly([(64,71.5)]+[(64+11*c(math.radians(q)),71.5+15.5*s(math.radians(q))) for q in range(300,361,6)],(96,170,240,255))
+        v.line([(54,72),(74,72)],2.6,(250,196,60,255),1); v.line([(64,56),(64,50)],1.8,INK)
+        for sd,col in((-1,(238,88,80,255)),(1,(250,196,60,255))): v.ell(64+sd*6.6,49.6-sd*.7,6.2,2.3,col,1.3)
+        v.ell(64,49.8,1.8,1.8,(250,250,252,255),1)
+    im=v.im.crop((44*S,40*S,84*S,80*S)).resize((160,160),Image.LANCZOS)
+    al=im.getchannel('A').filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.GaussianBlur(.7)); h=Image.new('RGBA',im.size,(255,255,255,0)); h.putalpha(al); h.alpha_composite(im); return h
+HATS=['santa','party','crown','tophat','wizard','propeller']
+HAT_SIZE={'stickman':80,'migood':80,'template':84,'grumble':84,'toast':84,'ghost':84}
+
 def guide(where):
     """One picture with every move, its name, and the lines that matter."""
     font=ImageFont.load_default(26); small=ImageFont.load_default(17); W,H=270,320; g=Image.new('RGB',(W*7,H*3+70),(250,248,240)); d=ImageDraw.Draw(g)
@@ -444,7 +489,13 @@ def template(pool,root):
     with tempfile.TemporaryDirectory() as tmp:
         d=f'{tmp}/template'; os.makedirs(d); pool.map(one,[('template',a,tmp) for a in ANIMS]); guide(d)
         with zipfile.ZipFile(os.path.join(root,'docs','template-guy.zip'),'w',zipfile.ZIP_DEFLATED) as z:
-            for src in sorted(os.listdir(here)): put(z,src,open(f'{here}/{src}','rb').read())
+            for src in sorted(os.listdir(here)):
+                data=open(f'{here}/{src}','rb').read()
+                if src=='pack.toml':      # the hat numbers are worked out here, so they always match the pictures
+                    text=data.decode()
+                    for a,line in zip(ANIMS,pool.map(heads,[('template',a) for a in ANIMS])): text=re.sub(rf'(?m)^(\[moves\.{a}\]\n(?:\w.*\n)*)',lambda m:m[1]+line+'\n',text)
+                    assert all('hat' in m for m in tomllib.loads(text)['moves'].values()); data=text.encode()
+                put(z,src,data)
             for src in sorted(os.listdir(d)): put(z,src,open(f'{d}/{src}','rb').read())
 def put(z,name,data):         # no folder inside: Windows makes one when you extract it. A fixed date, so the zip only changes when something in it does
     i=zipfile.ZipInfo(name,(2026,1,1,0,0,0)); i.compress_type=zipfile.ZIP_DEFLATED; i.external_attr=0o644<<16; z.writestr(i,data)
@@ -459,11 +510,14 @@ if __name__=='__main__':
     d=os.path.join(out,'..','ui','snacks'); os.makedirs(d,exist_ok=True)
     for f in FOODS:
         for b in range(3): snack(f,b).save(f'{d}/{f}_{b}.png')
+    d=os.path.join(out,'..','ui','hats'); os.makedirs(d,exist_ok=True)
+    for h in HATS: hat(h).save(f'{d}/{h}.png')
+    pool=Pool(); hats=dict(zip([(k,a) for k in PACKS for a in ANIMS],pool.map(heads,[(k,a) for k in PACKS for a in ANIMS])))
     for kind,(_,nm,_) in PACKS.items():
         d=os.path.join(out,kind); os.makedirs(d,exist_ok=True)
-        T=[f'name = "{nm}"','author = "Grumble project"','size = 256      # every picture is this many pixels wide and tall','feet = 238      # how far down his feet are','wall = 190      # where his hands touch a wall when he climbs',f'hand = [{(GX+EAT[kind][1][0])*2}, {(GY+EAT[kind][1][1])*2}]      # where the snack is while he eats',f'favorite = "{FAVORITE[kind]}"','']
-        for a,(n,fps,lp) in ANIMS.items(): T+=[f'[moves.{a}]',f'frames = {n}',f'fps = {fps}']+([] if lp else ['loop = false'])+['']
+        T=[f'name = "{nm}"','author = "Grumble project"','size = 256      # every picture is this many pixels wide and tall','feet = 238      # how far down his feet are','wall = 190      # where his hands touch a wall when he climbs',f'hand = [{(GX+EAT[kind][1][0])*2}, {(GY+EAT[kind][1][1])*2}]      # where the snack is while he eats',f'favorite = "{FAVORITE[kind]}"',f'hat_size = {HAT_SIZE[kind]}      # how wide a hat picture is on his head','']
+        for a,(n,fps,lp) in ANIMS.items(): T+=[f'[moves.{a}]',f'frames = {n}',f'fps = {fps}']+([] if lp else ['loop = false'])+[hats[kind,a]]+['']
         says=os.path.join(d,'says.toml')      # hand-written lines live next to the pictures
         if os.path.exists(says): T.append(open(says).read())
         open(f'{d}/pack.toml','w').write('\n'.join(T))
-    with Pool() as pool: pool.map(one,[(k,a,out) for k in PACKS for a in ANIMS]); template(pool,os.path.join(out,'..'))
+    with pool: pool.map(one,[(k,a,out) for k in PACKS for a in ANIMS]); template(pool,os.path.join(out,'..'))

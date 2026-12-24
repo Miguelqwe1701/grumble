@@ -5,91 +5,113 @@ feet = 238      # how far down his feet are
 wall = 190      # where his hands touch a wall when he climbs
 hand = [156, 142]      # where the snack is while he eats
 favorite = "pizza"
+hat_size = 80      # how wide a hat picture is on his head
 
 [moves.idle]
 frames = 8
 fps = 6
+hat = [[128, 76, 0], [128, 75, 0], [128, 74, 0], [128, 75, 0], [128, 76, 0], [128, 77, 0], [128, 78, 0], [128, 77, 0]]
 
 [moves.walk]
 frames = 8
 fps = 12
+hat = [[136, 76, 0], [136, 74, 0], [136, 73, 0], [136, 74, 0], [136, 76, 0], [136, 74, 0], [136, 73, 0], [136, 74, 0]]
 
 [moves.climb]
 frames = 8
 fps = 10
+hat = [[154, 76, 0], [154, 73, 0], [154, 72, 0], [154, 73, 0], [154, 76, 0], [154, 73, 0], [154, 72, 0], [154, 73, 0]]
 
 [moves.nap]
 frames = 8
 fps = 4
+hat = [[72, 152, 0], [72, 152, 0], [72, 152, 0], [72, 152, 0], [72, 152, 0], [72, 152, 0], [72, 152, 0], [72, 152, 0]]
 
 [moves.fall]
 frames = 4
 fps = 12
+hat = [[128, 76, 0], [128, 76, 0], [128, 76, 0], [128, 76, 0]]
 
 [moves.tumble]
 frames = 8
 fps = 16
+hat = [[128, 76, 0], [128, 76, 0], [128, 76, 0], [128, 76, 0], [128, 76, 0], [128, 76, 0], [128, 76, 0], [128, 76, 0]]
 
 [moves.land]
 frames = 4
 fps = 8
 loop = false
+hat = [[128, 107, 0], [128, 96, 0], [128, 84, 0], [128, 76, 0]]
 
 [moves.held]
 frames = 6
 fps = 8
+hat = [[128, 64, 0], [140, 65, 8], [140, 65, 8], [128, 64, 0], [116, 65, -8], [116, 65, -8]]
 
 [moves.steal]
 frames = 8
 fps = 16
+hat = [[144, 76, 0], [144, 72, 0], [144, 70, 0], [144, 72, 0], [144, 76, 0], [144, 72, 0], [144, 70, 0], [144, 72, 0]]
 
 [moves.bored]
 frames = 8
 fps = 5
+hat = [[123, 76, 0], [123, 76, 0], [123, 76, 0], [123, 76, 0], [123, 76, 0], [123, 76, 0], [123, 76, 0], [123, 76, 0]]
 
 [moves.sleepy]
 frames = 8
 fps = 4
+hat = [[128, 79, 0], [135, 78, 0], [138, 77, 0], [135, 78, 0], [128, 79, 0], [121, 80, 0], [118, 81, 0], [121, 80, 0]]
 
 [moves.angry]
 frames = 6
 fps = 12
+hat = [[131, 74, 0], [125, 78, 0], [131, 74, 0], [125, 78, 0], [131, 74, 0], [125, 78, 0]]
 
 [moves.happy]
 frames = 8
 fps = 12
+hat = [[128, 79, 0], [128, 52, 0], [128, 41, 0], [128, 52, 0], [128, 79, 0], [128, 52, 0], [128, 41, 0], [128, 52, 0]]
 
 [moves.sit]
 frames = 8
 fps = 5
+hat = [[128, 104, 0], [128, 103, 0], [128, 102, 0], [128, 103, 0], [128, 104, 0], [128, 105, 0], [128, 106, 0], [128, 105, 0]]
 
 [moves.dance]
 frames = 8
 fps = 9
+hat = [[128, 70, 0], [141, 72, 0], [147, 76, 0], [141, 72, 0], [128, 70, 0], [115, 72, 0], [109, 76, 0], [115, 72, 0]]
 
 [moves.cover]
 frames = 4
 fps = 8
+hat = [[130, 79, 0], [126, 79, 0], [130, 79, 0], [126, 79, 0]]
 
 [moves.watch]
 frames = 12
 fps = 6
+hat = [[128, 104, 0], [128, 103, 0], [128, 103, 0], [128, 103, 0], [128, 103, 0], [128, 103, 0], [128, 104, 0], [128, 105, 0], [128, 105, 0], [128, 105, 0], [128, 105, 0], [128, 105, 0]]
 
 [moves.game]
 frames = 8
 fps = 10
+hat = [[129, 104, 0], [130, 102, 0], [135, 104, 0], [130, 106, 0], [129, 104, 0], [123, 102, 0], [124, 104, 0], [123, 106, 0]]
 
 [moves.laptop]
 frames = 8
 fps = 8
+hat = [[136, 104, 0], [136, 103, 0], [136, 103, 0], [136, 103, 0], [136, 104, 0], [136, 105, 0], [136, 105, 0], [136, 105, 0]]
 
 [moves.juggle]
 frames = 12
 fps = 14
+hat = [[128, 76, 0], [128, 73, 0], [128, 76, 0], [128, 73, 0], [128, 76, 0], [128, 73, 0], [128, 76, 0], [128, 73, 0], [128, 76, 0], [128, 73, 0], [128, 76, 0], [128, 73, 0]]
 
 [moves.eat]
 frames = 6
 fps = 7
+hat = [[128, 73, 0], [128, 79, 0], [128, 73, 0], [128, 79, 0], [128, 73, 0], [128, 79, 0]]
 
 [says]
 hello = ["I-it's not like I wanted to live here!", "Hmph. You're lucky I showed up.", "Don't get the wrong idea, dummy."]
@@ -102,6 +124,13 @@ thrown = ["BAKAAAAAA!", "You'll pay for thiiiis!"]
 pet = ["S-stop that... no wait, keep going.", "*purr* ...That was the fan!", "Tell anyone and I'll bite you."]
 steal = ["Mine now, dummy!", "Come get it!"]
 back = ["You're late! N-not that I waited.", "Oh, it's you. ...Finally."]
+battery = ["Charge it, dummy! I-I'm not scared!", "If it dies, I die! N-not that you'd care!"]
+battery_empty = ["Baka! It's almost EMPTY!", "D-don't let go of me!"]
+charging = ["T-took you long enough!", "Hmph. Warm. ...Thanks."]
+battery_full = ["It's full, dummy. Unplug it."]
+fetch = ["Stay there! It's NOT a present!", "I-I found something. Wait."]
+gift = ["I-it's not a present! It fell here!", "Say you like it. SAY IT.", "D-don't stare at it, baka!"]
+note = ["You're okay. I GUESS.", "N-not a love letter!", "Sleep early, baka.", "Cutest in the room (me)", "IOU: one pizza", "Don't read this!"]
 late = ["Go to bed, dummy! I'm not worried or anything!", "It's so late... sleep already!"]
 code = ["Did you paste that twice again?", "Your code is fine. I GUESS."]
 game = ["Let me play! I'd win.", "You call that skill?"]

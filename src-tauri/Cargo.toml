@@ -1,6 +1,6 @@
 [package]
 name = "grumble"
-version = "0.1.4"
+version = "0.1.5"
 description = "A grumpy little gremlin who lives on your screen"
 license = "MIT"
 edition = "2021"
@@ -13,11 +13,13 @@ tauri-build = "2"
 
 [dependencies]
 fastrand = "2.5.0"
+image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 include_dir = "0.7.4"
 png = "0.18.1"
 serde = { version = "1.0.230", features = ["derive"] }
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-autostart = "2"
+tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
 toml = "1.2.3"

@@ -27,10 +27,12 @@ feet = 238      # how far down his feet are, in pixels
 wall = 190      # where his hands touch a wall when he climbs (you can leave this out)
 hand = [160, 150]    # where his hand is when he eats (you can leave this out)
 favorite = "cookie"  # or pizza, noodles, strawberry, broccoli
+hat_size = 84        # how wide a hat is on his head (you can leave this out)
 
 [moves.idle]
 frames = 4      # how many pictures
 fps = 6         # pictures per second
+hat = [[128, 40, 0]]    # where a hat sits (you can leave this out, see below)
 
 [moves.walk]
 frames = 8
@@ -46,6 +48,10 @@ hello = ["Meow.", "Feed me."]
 held = ["Put me down!"]
 ```
 
+## Hats
+
+`hat` is where the middle of the hat's brim goes: `[from the left, from the top, tilt]`, in pixels, and the tilt in degrees. Write one for every picture of a move, or just one if his head stays still. In a move without `hat`, he wears no hat.
+
 ## Moves
 
 Only `idle` and `walk` are needed. If one is missing, he uses the closest one you have.
@@ -56,9 +62,11 @@ Only `idle` and `walk` are needed. If one is missing, he uses the closest one yo
 
 ## Things he can say
 
-`hello` `idle` `bored` `sleepy` `angry` `happy` `nap` `wake` `held` `thrown` `land` `shaken` `climb` `steal` `pet` `typing` `browser` `code` `game` `music` `video` `chat` `art` `back` `late` `morning` `battery` `windows` `bounce` `hop` `watching` `playing` `time` `hour` `ai` `ai_start` `ai_busy` `ai_done` `ai_asks` `christmas` `newyear` `halloween` `call_start` `call_end` `share_start` `share_end` `sharing` `chatty` `silent` `loud` `ask_discord` `yes` `no` `drag` `stuck`
+`hello` `idle` `bored` `sleepy` `angry` `happy` `nap` `wake` `held` `thrown` `land` `shaken` `climb` `steal` `pet` `typing` `browser` `code` `game` `music` `video` `chat` `art` `back` `late` `morning` `battery` `windows` `bounce` `hop` `watching` `playing` `time` `hour` `ai` `ai_start` `ai_busy` `ai_done` `ai_asks` `christmas` `newyear` `halloween` `call_start` `call_end` `share_start` `share_end` `sharing` `chatty` `silent` `loud` `ask_discord` `yes` `no` `drag` `stuck` `hat` `hat_off` `battery_empty` `charging` `battery_full`
 
 Food and friends: `hungry` `yum` `favorite` `yuck` `full` `stuffed` `too_far` `lost_snack` `friend` `hello_friend` `missed` `memory` `meet` `argue` `argue_back` `together` `tag` `shove` `shoved`
+
+Pictures: `fetch` `gift` and `note` (the words on his drawings)
 
 You can write `{time}` in a line, and he says the real time there. `{meals}`, `{pets}`, `{throws}` and `{days}` turn into how often you did that, and for how many days he knows you. Popular games can have their own lines too: `roblox` `minecraft` `fortnite` `valorant` `geometrydash` `terraria`
 

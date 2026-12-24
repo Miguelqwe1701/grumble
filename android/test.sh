@@ -105,6 +105,7 @@ ok "processor: $(((b-a)/20))% of one core over 20 seconds"
 adb shell dumpsys meminfo $APP | grep -E "TOTAL PSS|TOTAL:" | tee -a "$OUT/result.txt"
 press "Nobody"; sleep 1; press "Same as the first"; sleep 4; shot 12-two; sleep 6; shot 13-two
 [ "$(him | awk '$4-$2>200' | wc -l)" = 2 ] && ok "two of them" || bad "not two of them: $(him | tr '\n' ';')"
+press "No hat"; sleep 1; press "Wizard hat"; sleep 1; shot 40-hat; sleep 4; shot 41-hat; read -r l t r b <<<"$(him | head -1)"; adb shell input swipe $(((l+r)/2)) $(((t+b)/2)) 540 900 600; shot 42-hat; sleep 5
 press "Hide him"; sleep 1.5; [ -z "$(him)" ] && ok "hidden" || bad "still there after hiding"
 adb logcat -d -v brief | grep -E "AndroidRuntime|DEBUG  |RustPanic|$APP" | tail -120 > "$OUT/log.txt"
 grep -qE "Process: $APP|Fatal signal.*migood" "$OUT/log.txt" && bad "it crashed, see log.txt"
